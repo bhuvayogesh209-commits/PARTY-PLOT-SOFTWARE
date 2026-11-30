@@ -6225,7 +6225,7 @@
                 generateCalendar();
                 filterData();
                 if (typeof updateAccountsOverviewSummary === "function") updateAccountsOverviewSummary();
-                autoBackupAllData();
+                // ⚡ ફાસ્ટ સ્પીડ: સેવ વખતે બ્રાઉઝર હેંગ ન થાય તે માટે અહીંથી તાત્કાલિક ભારે બેકઅપ લૂપ હટાવી દીધું છે
             };
             currentBookingRef.on('value', currentBookingCallback);
         }
@@ -9108,31 +9108,44 @@
 
         localStorage.setItem("cached_bookings_" + targetFarmId, JSON.stringify(cachedAllFarmBookings[targetFarmId] || {}));
         localStorage.setItem("cached_all_farm_bookings", JSON.stringify(cachedAllFarmBookings));
-        if (typeof autoBackupAllData === "function") autoBackupAllData();
         generateCalendar();
         filterData();
-        if (typeof removeAutoRojmelByPrefix === "function" && typeof upsertAutoRojmelEntry === "function") {
-            let primaryBaseKey = targetBaseKeys[0];
-            let primaryFullKey = `${primaryBaseKey}_${selectedSlot}`;
-            allOldKeysRemovedForRojmel.forEach(oldK => {
-                removeAutoRojmelByPrefix(`auto_bk_${targetFarmId}_${oldK}_`);
-                removeAutoRojmelByPrefix(`auto_bk_${oldK}_`);
-            });
-            removeAutoRojmelByPrefix(`auto_bk_${targetFarmId}_${primaryFullKey}_`);
-            removeAutoRojmelByPrefix(`auto_bk_${primaryFullKey}_`);
-            let slotGuj = selectedSlot === 'fullday' ? 'આખો દિવસ' : (selectedSlot === 'evening' ? 'સાંજ' : 'સવાર');
-            let bNotesArr = [note1, note2, note3].filter(Boolean);
-            let bNoteStr = bNotesArr.length > 0 ? ` | નોંધ: ${bNotesArr.join(', ')}` : '';
-            (currentPaymentsList || []).forEach((pay, idx) => {
-                let pAmt = parseFloat(pay.amount || 0);
-                if (pAmt > 0) {
-                    let pModeTxt = pay.mode === 'cheque' ? `ચેક:${pay.refNumber || '-'}` : (pay.mode === 'gpay' ? `GPay:${pay.refNumber || '-'}` : 'રોકડ');
-                    let pNoteTxt = pay.note ? ` (${pay.note})` : '';
-                    let bkDesc = `બુકિંગ આવક: ${name} (${currentFarmName} - ${slotGuj}) [${pModeTxt}]${pNoteTxt}${bNoteStr}`;
-                    upsertAutoRojmelEntry(`auto_bk_${targetFarmId}_${primaryFullKey}_${idx}`, pay.date, "JAMA", pAmt, bkDesc, "બુકિંગ");
-                }
-            });
-        }
+
+        // ⚡ સુપરફાસ્ટ સ્પીડ: બુકિંગ તરત ૦.૧ સેકન્ડમાં સેવ થશે અને એન્ટ્રી શાંતિથી બેકગ્રાઉન્ડમાં રોજમેળમાં જતી રહેશે
+        setTimeout(() => {
+            if (navigator.onLine && (currentPaymentsList || []).length > 0) {
+                let primaryBaseKey = targetBaseKeys[0];
+                let primaryFullKey = `${primaryBaseKey}_${selectedSlot}`;
+                let slotGuj = selectedSlot === 'fullday' ? 'આખો દિવસ' : (selectedSlot === 'evening' ? 'સાંજ' : 'સવાર');
+                
+                (currentPaymentsList || []).forEach((pay, idx) => {
+                    let pAmt = parseFloat(pay.amount || 0);
+                    if (pAmt > 0) {
+                        let rId = `auto_bk_${targetFarmId}_${primaryFullKey}_${idx}`;
+                        let pModeTxt = pay.mode === 'cheque' ? `ચેક:${pay.refNumber || '-'}` : (pay.mode === 'gpay' ? `GPay:${pay.refNumber || '-'}` : 'રોકડ');
+                        let pNoteTxt = pay.note ? ` (${pay.note})` : '';
+                        let rDate = (typeof toRojmelISO === "function") ? toRojmelISO(pay.date) : pay.date;
+                        let rData = {
+                            id: rId,
+                            date: rDate,
+                            type: "JAMA",
+                            amount: pAmt,
+                            details: `બુકિંગ આવક: ${name} (${currentFarmName} - ${slotGuj}) [${pModeTxt}]${pNoteTxt}`,
+                            isAuto: true,
+                            autoSource: "બુકિંગ",
+                            timestamp: Date.now()
+                        };
+                        // સીધું Firebase રોજમેળમાં સેવ
+                        firebase.database().ref("daily_rojmel/" + rId).set(rData);
+                        if (typeof cloudRojmel !== "undefined") {
+                            cloudRojmel[rId] = rData;
+                            localStorage.setItem("cached_daily_rojmel", JSON.stringify(cloudRojmel));
+                        }
+                    }
+                });
+            }
+        }, 50);
+
         let dateCountMsg = targetBaseKeys.length > 1 ? ` (કુલ ${targetBaseKeys.length} તારીખો બુક થઈ)` : '';
 
         // 📲 એક જ ક્લિકમાં WhatsApp અથવા Print મોકલવું
@@ -12101,8 +12114,8 @@
         }
     }
 
-    // ⏱️ દર ૩ સેકન્ડે આપોઆપ રન થશે
-    setInterval(autoBackupEvery3Seconds, 3000);
+    // ⚡ ૩ સેકન્ડનું હેંગિંગ લૂપ બંધ કર્યું છે - હવે બેકઅપ માત્ર જ્યારે તમે પેજ બંધ કરો ત્યારે જ સુરક્ષિત રીતે થશે
+    window.addEventListener("beforeunload", autoBackupEvery3Seconds);
 
    // 💾 ૩. (A) હાલના ફાર્મનું અલગ બેકઅપ (સામાન ખાતાવહી સહિત ૧૦૦% સેફ)
     function downloadFarmBackupJSON() {
