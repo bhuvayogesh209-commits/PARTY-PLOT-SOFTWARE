@@ -287,12 +287,18 @@
         <p class="subtext">કૃપા કરીને આગળ વધવા ઓળખ પસંદ કરો</p>
         <div class="form-group">
             <label>યુઝર પ્રકાર:</label>
-            <select id="loginRole" class="form-control">
+              <select id="loginRole" class="form-control" onchange="onLoginRoleChange()">
                 <option value="admin">Admin (માલિક - પૂરો અધિકાર)</option>
                 <option value="staff">Staff (સ્ટાફ - મર્યાદિત અધિકાર)</option>
             </select>
         </div>
- 
+
+        <!-- 👤 એડમિન માટે નામ દાખલ કરવાનું ખાનું (વિશાલ જેવા સ્ટાફ માટે આ ખાનું નહીં આવે) -->
+        <div class="form-group" id="adminNameLoginGroup">
+            <label>એડમિનનું નામ (તમારું નામ): *</label>
+            <input type="text" id="loginAdminName" class="form-control" placeholder="દા.ત. યોગેશ, રમેશ..." onkeypress="handleLoginKey(event)">
+        </div>
+
         <div class="form-group">
             <label>પાસવર્ડ દાખલ કરો:</label>
             <input type="password" id="loginPassword" class="form-control" placeholder="પાસવર્ડ દાખલ કરો (***)" onkeypress="handleLoginKey(event)">
@@ -6031,25 +6037,36 @@
         return String(name || "").replace("🏰 ", "").split(" (")[0].trim();
     }
 
-    // 🛡️ ચોક્કસ ફાર્મનું જ બુકિંગ ચકાસવાનું સુરક્ષિત ફંક્શન (સીતારામ વાડી અને વિશ્વામિત્ર ક્યારેય મિક્સ નહિ થાય)
+     // 🛡️ ચોક્કસ ફાર્મનું જ બુકિંગ ચકાસવાનું ૧૦૦% સાચું ફંક્શન (સીતારામ વાડી અને અન્ય ફાર્મ મિક્સ ન થાય અને તારીખ ગાયબ ન થાય)
     function isBookingForFarm(b, targetFId, targetFName) {
         if (!b || !b.customerName || b.status === 'available') return false;
         if (!targetFId || targetFId === "ALL") return true;
-        if (b.farmId && b.farmId !== targetFId) return false;
 
         let cachedFarms = {};
         try { cachedFarms = JSON.parse(localStorage.getItem("cached_farms") || "{}"); } catch(e){}
         let bCleanName = cleanFarmTitle(b.farmName);
         let targetCleanName = cleanFarmTitle(targetFName || (cachedFarms[targetFId] ? cachedFarms[targetFId].name : ""));
 
-        if (bCleanName) {
-            if (!b.farmId && targetCleanName && bCleanName !== targetCleanName) return false;
-            for (let fKey in cachedFarms) {
-                if (fKey !== targetFId && cleanFarmTitle(cachedFarms[fKey].name) === bCleanName) {
-                    return false;
-                }
-            }
+        // ૧. જો ફાર્મનું નામ મેળ ખાતું હોય તો તે આ જ ફાર્મનું બુકિંગ છે (જેથી ૧૩ અને ૧૪ તારીખ તરત દેખાશે)
+        if (bCleanName && targetCleanName && bCleanName.toLowerCase() === targetCleanName.toLowerCase()) {
+            return true;
         }
+
+        // ૨. જો ફાર્મ ID મેળ ખાતું હોય તો પણ તે આ જ ફાર્મનું બુકિંગ છે
+        if (b.farmId && b.farmId === targetFId) {
+            return true;
+        }
+
+        // ૩. જો ફાર્મ ID અને નામ બંને બીજા કોઈ ફાર્મ સાથે મેળ ખાતા હોય તો જ ના પાડો
+        if (b.farmId && b.farmId !== targetFId && bCleanName && targetCleanName && bCleanName.toLowerCase() !== targetCleanName.toLowerCase()) {
+            return false;
+        }
+
+        // ૪. જો ફાર્મનું નામ આપેલું હોય અને તે પસંદ કરેલા ફાર્મ સાથે મેળ ન ખાતું હોય
+        if (bCleanName && targetCleanName && bCleanName.toLowerCase() !== targetCleanName.toLowerCase()) {
+            return false;
+        }
+
         return true;
     }
 
@@ -6129,7 +6146,6 @@
         } catch(e) { console.log("Pending Booking Queue Error:", e); }
         return bookingsObj;
     }
-
     // ૨. પસંદ કરેલા ફાર્મ મુજબ ડેટા ફિલ્ટર અને લાઈવ ક્લાઉડ લિસનર (૧૦૦% અલગ-અલગ ફાર્મ લોડિંગ)
     function listenToFarmBookings() {
         if (!currentFarmId) return;
@@ -6181,51 +6197,60 @@
                 generateCalendar();
                 filterData();
                 if (typeof updateAccountsOverviewSummary === "function") updateAccountsOverviewSummary();
-                // autoBackupAllData();
             };
             currentBookingRef.on('value', currentBookingCallback);
         } else {
-            let cachedSpecific = {};
-            if (cachedAllFarmBookings && cachedAllFarmBookings[activeFarmId]) {
-                cachedSpecific = Object.assign({}, cachedAllFarmBookings[activeFarmId]);
-            } else {
-                try { cachedSpecific = JSON.parse(localStorage.getItem("cached_bookings_" + activeFarmId) || "{}") || {}; } catch(e){}
-            }
-            cachedSpecific = applyPendingOfflineBookingQueue(activeFarmId, cachedSpecific);
-
+            // સીતારામ વાડી પસંદ કરો ત્યારે તમામ કેશ્ડ ડેટામાંથી સીતારામ વાડીનું બુકિંગ શોધીને લોડ કરશે
             let clean = {};
-            for (let bKey in cachedSpecific) {
-                let b = cachedSpecific[bKey];
-                if (isBookingForFarm(b, activeFarmId, activeFarmName)) {
-                    clean[bKey] = b;
+            if (cachedAllFarmBookings && typeof cachedAllFarmBookings === "object") {
+                for (let fId in cachedAllFarmBookings) {
+                    let farmB = cachedAllFarmBookings[fId] || {};
+                    for (let bKey in farmB) {
+                        let b = farmB[bKey];
+                        if (isBookingForFarm(b, activeFarmId, activeFarmName)) {
+                            clean[bKey] = b;
+                        }
+                    }
                 }
             }
+            try {
+                let localB = JSON.parse(localStorage.getItem("cached_bookings_" + activeFarmId) || "{}") || {};
+                for (let bKey in localB) {
+                    let b = localB[bKey];
+                    if (isBookingForFarm(b, activeFarmId, activeFarmName)) {
+                        clean[bKey] = b;
+                    }
+                }
+            } catch(e){}
+            clean = applyPendingOfflineBookingQueue(activeFarmId, clean);
             cloudBookings = clean;
             localStorage.setItem("cached_bookings_" + activeFarmId, JSON.stringify(clean));
             generateCalendar();
             filterData();
 
-            currentBookingRef = firebase.database().ref("farm_bookings").child(activeFarmId);
+            currentBookingRef = firebase.database().ref("farm_bookings");
             currentBookingCallback = (snapshot) => {
                 if (currentFarmId !== activeFarmId) return;
-                let specificData = applyPendingOfflineBookingQueue(activeFarmId, snapshot.val() || {});
+                let allFarmsData = snapshot.val() || {};
+                cachedAllFarmBookings = allFarmsData;
+                localStorage.setItem("cached_all_farm_bookings", JSON.stringify(cachedAllFarmBookings));
+
                 let cleanBookings = {};
-                for (let bKey in specificData) {
-                    let b = specificData[bKey];
-                    if (isBookingForFarm(b, activeFarmId, activeFarmName)) {
-                        cleanBookings[bKey] = b;
+                for (let fId in allFarmsData) {
+                    let farmB = applyPendingOfflineBookingQueue(fId, allFarmsData[fId] || {});
+                    for (let bKey in farmB) {
+                        let b = farmB[bKey];
+                        if (isBookingForFarm(b, activeFarmId, activeFarmName)) {
+                            cleanBookings[bKey] = b;
+                        }
                     }
                 }
                 cloudBookings = cleanBookings;
-                if (!cachedAllFarmBookings) cachedAllFarmBookings = {};
-                cachedAllFarmBookings[activeFarmId] = cleanBookings;
                 localStorage.setItem("cached_bookings_" + activeFarmId, JSON.stringify(cleanBookings));
-                localStorage.setItem("cached_all_farm_bookings", JSON.stringify(cachedAllFarmBookings));
 
                 generateCalendar();
                 filterData();
                 if (typeof updateAccountsOverviewSummary === "function") updateAccountsOverviewSummary();
-                // ⚡ ફાસ્ટ સ્પીડ: સેવ વખતે બ્રાઉઝર હેંગ ન થાય તે માટે અહીંથી તાત્કાલિક ભારે બેકઅપ લૂપ હટાવી દીધું છે
             };
             currentBookingRef.on('value', currentBookingCallback);
         }
@@ -7818,14 +7843,34 @@
         if (e.key === "Enter") checkLogin();
     }   
 
-     function checkLogin() {
+     // એડમિન હોય તો નામનું ખાનું બતાવો, સ્ટાફ (વિશાલ) હોય તો છુપાવો
+    function onLoginRoleChange() {
+        let role = document.getElementById("loginRole").value;
+        let adminGroup = document.getElementById("adminNameLoginGroup");
+        if (adminGroup) {
+            adminGroup.style.display = (role === "admin") ? "block" : "none";
+        }
+    }
+
+    function checkLogin() {
         let role = document.getElementById("loginRole").value;  
         let pass = document.getElementById("loginPassword").value;
         let error = document.getElementById("loginError");
+        let activeUserName = "";
 
         if (role === "admin") { 
-             if (pass === currentAdminPass) {
+            let adminNameInput = document.getElementById("loginAdminName");
+            let adminName = adminNameInput ? adminNameInput.value.trim() : "";
+
+            if (!adminName) {
+                error.innerText = "❌ કૃપા કરીને તમારું નામ (દા.ત. યોગેશ / રમેશ) લખો!";
+                if (adminNameInput) adminNameInput.focus();
+                return;
+            }
+
+            if (pass === currentAdminPass) {
                 currentUserRole = "admin";
+                activeUserName = adminName;
                 canUserEdit = true;
                 canUserDelete = true;
                 canUserViewWorkers = true;
@@ -7836,19 +7881,18 @@
                 canUserEditExtraItems = true;
                 canUserDeleteExtraItems = true;
                 currentStaffConfig = null;
-                canUserClickCalendar = true; // Admin ને સંપૂર્ણ અધિકાર
-                canUserViewBookingReport = true; // Admin ને સંપૂર્ણ અધિકાર
+                canUserClickCalendar = true;
+                canUserViewBookingReport = true;
             } else {
                 error.innerText = "❌ ખોટો એડમિન પાસવર્ડ!";
                 return;
             }
-         }
-
-         else {
-            // સ્ટાફ લોગિન તપાસવું (જૂની અને નવી તમામ પરવાનગીઓ સાથે)
+        } else {
+            // સ્ટાફ લોગિન (વિશાલ વગેરે - નામ પહેલેથી ડ્રોપડાઉનમાં છે જ)
             let staff = staffListObj[role];
             if (staff && staff.pass === pass) {
                 currentUserRole = role;
+                activeUserName = staff.name || "Staff";
                 currentStaffConfig = staff;
                 canUserEdit = staff.canEdit === true;   
                 canUserDelete = staff.canDelete === true; 
@@ -7867,7 +7911,9 @@
             }
         }
 
-       // 💾 કાયમી લોગિન માટે localStorage માં સાચવો (જેથી વારંવાર પાસવર્ડ ન નાખવો પડે)
+        // લોગિન થયેલ વ્યક્તિનું નામ કાયમ માટે સાચવી લો
+        window.currentOperatorName = activeUserName;
+        localStorage.setItem("persistentLoggedUserName", activeUserName);
         localStorage.setItem("persistentLoggedUserRole", currentUserRole);
         localStorage.setItem("persistentUserPass", pass);
         sessionStorage.setItem("loggedUserRole", currentUserRole);
@@ -7879,9 +7925,11 @@
         document.getElementById("loginOverlay").style.display = "none";
         document.getElementById("mainContainer").style.display = "block";
         
-        let roleDisplay = document.getElementById("currentRoleDisplay"); 
+        let roleDisplay = document.getElementById("currentRoleDisplay");    
+        let opName = window.currentOperatorName || localStorage.getItem("persistentLoggedUserName") || "Admin";
+
         if (currentUserRole === "admin") {
-            roleDisplay.innerText = "Admin (માલિક - પૂરો અધિકાર)";
+            roleDisplay.innerText = `${opName} (Admin)`;
             roleDisplay.className = "user-pill pill-admin";
             document.getElementById("clearAllBtn").style.display = "inline-flex";
             document.getElementById("adminFarmBtnArea").style.display = "block";
@@ -7889,7 +7937,7 @@
         } else {
             let staffName = (currentStaffConfig && currentStaffConfig.name) 
                             ? currentStaffConfig.name 
-                            : (staffListObj[currentUserRole]?.name || "Staff");
+                            : opName;
             let editTxt = canUserEdit ? "🔓 એડિટ" : "🔒 લૉક";
             let delTxt = canUserDelete ? "🗑️ ડિલીટ માન્ય" : "🚫 ડિલીટ અમાન્ય";
             roleDisplay.innerText = `${staffName} [${editTxt} | ${delTxt}]`;
@@ -9026,12 +9074,33 @@
         selectedSlot = activeSlot;
         let allOldKeysRemovedForRojmel = [];
 
-        targetBaseKeys.forEach(baseKey => {
+        targetBaseKeys.forEach((baseKey, idx) => {
             let fullKey = `${baseKey}_${selectedSlot}`;
+            let loggedInPerson = window.currentOperatorName || localStorage.getItem("persistentLoggedUserName") || (currentUserRole === 'admin' ? "Admin" : "Staff");
+            let isPrimaryDate = (idx === 0); // પહેલી તારીખ (દા.ત. ૨૪ તારીખ)
+
+            // 📅 ૨૫ તારીખ જેવી બીજી તારીખોમાં પેમેન્ટ, વોચમેન અને એક્સ્ટ્રા વસ્તુઓ ખાલી (૦) રહેશે
+            let dayWatchmanCount = isPrimaryDate ? wCount : 0;
+            let dayWatchmanRate = isPrimaryDate ? wRate : 0;
+            let dayWatchmanTotal = isPrimaryDate ? wTotal : 0;
+            let dayExtraItems = isPrimaryDate ? currentExtraItemsList : [];
+            let dayTotalExtra = isPrimaryDate ? extraTotal : 0;
+            let dayCleaning = isPrimaryDate ? kachara : 0;
+            let dayOtherCharge = isPrimaryDate ? otherCharge : 0;
+            let dayOtherNote = isPrimaryDate ? otherChargeNote : "";
+
+            let dayPayments = isPrimaryDate ? currentPaymentsList : [];
+            let dayAdvance = isPrimaryDate ? advanceAmount : 0;
+            let dayTotal = isPrimaryDate ? totalAmount : basePackage;
+            let dayBalance = isPrimaryDate ? balanceAmount : basePackage;
+            let dayStatus = isPrimaryDate ? status : "pending";
+            let dayReceiptNo = isPrimaryDate ? receiptNo : "";
+
             let bookingData = { 
                 farmId: targetFarmId,
                 farmName: currentFarmName,
-                receiptNo: receiptNo,
+                receiptNo: dayReceiptNo,
+                createdByName: loggedInPerson,
                 dateKey: fullKey,
                 baseDateKey: baseKey,
                 slot: selectedSlot,
@@ -9050,25 +9119,24 @@
                 mandapSavar: mSavar,
                 mandapBapor: mBapor,
                 mandapSanj: mSanj,
-                watchmanCount: wCount,
-                watchmanRate: wRate,
-                watchmanTotal: wTotal,    
+                watchmanCount: dayWatchmanCount,
+                watchmanRate: dayWatchmanRate,
+                watchmanTotal: dayWatchmanTotal,    
                 bookingNote1: note1,
                 bookingNote2: note2,
                 bookingNote3: note3,
                 basePackageAmount: basePackage,
-                extraItems: currentExtraItemsList,
-                totalExtraAmount: extraTotal,
-                cleaningCharge: kachara,
-                otherExtraCharge: otherCharge,
-                otherExtraChargeNote: otherChargeNote,
-                totalAmount: totalAmount,
-                advanceAmount: advanceAmount,
-                balanceAmount: balanceAmount,
-                payments: currentPaymentsList,
-                status: status
-            };
-
+                extraItems: dayExtraItems,
+                totalExtraAmount: dayTotalExtra,
+                cleaningCharge: dayCleaning,
+                otherExtraCharge: dayOtherCharge,
+                otherExtraChargeNote: dayOtherNote,
+                totalAmount: dayTotal,
+                advanceAmount: dayAdvance,
+                balanceAmount: dayBalance,
+                payments: dayPayments,
+                status: dayStatus
+            };      
             let keysToRemove = [baseKey];
             if (selectedSlot === 'fullday') {
                 keysToRemove.push(`${baseKey}_morning`, `${baseKey}_evening`);
@@ -9239,6 +9307,8 @@
         let shiftName = (activeSlot === 'fullday') ? '☀️ આખો દિવસ (Full Day)' : ((activeSlot === 'evening') ? '🌙 સાંજ (Evening Shift)' : '🌅 સવાર (Morning Shift)');
         let hastakText = hastak ? `👤 હસ્તક: ${hastak} ${hastakMob ? '(' + hastakMob + ')' : ''}\n` : '';
         let receiptText = receiptNo ? `🧾 રસીદ / પહોંચ નં.: *${receiptNo}*\n` : '';
+        let bookedByPerson = window.currentOperatorName || localStorage.getItem("persistentLoggedUserName") || "Admin";
+        let bookedByText = `✍️ બુકિંગ કરનાર: *${bookedByPerson}*\n`;
         let jamnvarLine = jamnvarNote ? `🍲 જમણવાર / વિગત: *${jamnvarNote}*\n` : '';
 
         let extraItemsText = "";
@@ -9285,6 +9355,7 @@
         let msg = `*${currentFarmName}*\n` +
                   `*બુકિંગ કન્ફર્મેશન પહોંચ (Receipt)*\n\n` +
                   receiptText +
+                  bookedByText +
                   `👤 કસ્ટમરનું નામ: *${name}*\n` +
                   hastakText +
                   `📅 ઇવેન્ટ તારીખ: *${date}*\n` +
@@ -9675,13 +9746,14 @@
             let otherChargeStr = (item.otherExtraCharge > 0 || item.otherExtraChargeNote) ? `<br><small style="color:#334155;">📝 અન્ય ચાર્જ: ₹${parseFloat(item.otherExtraCharge || 0).toLocaleString('en-IN')}${item.otherExtraChargeNote ? ' (' + item.otherExtraChargeNote + ')' : ''}</small>` : '';
 
             let farmBadge = item.farmName ? `<br><span style="background:#e0e7ff; color:#3730a3; padding:1px 6px; border-radius:4px; font-size:11px; font-weight:800;">🏰 ${item.farmName}</span>` : '';
-
+           let bookedByBadge = item.createdByName ? `<br><span style="background:#dcfce7; color:#15803d; border:1px solid #86efac; padding:1px 6px; border-radius:4px; font-size:10.5px; font-weight:800; display:inline-block; margin-top:2px;">✍️ બુકિંગ કરનાર: ${item.createdByName}</span>` : ''
             let row = `<tr>
                 <td>${totalCount}</td>
                 <td><b>${d}/${parts[1]}/${y}</b></td>
                 <td><b style="color:var(--primary);">${slotLabel}</b>${timingStr}${vacateStr}${jamnvarStr}${mandapStr}</td>
                 <td>
-                    <b>${item.customerName}</b> ${farmBadge}
+                    <b>${item.customerName}</b> ${farmBadge}  
+                     ${bookedByBadge}
                     ${item.receiptNo ? `<br><small style="color:#4338ca; font-weight:800; background:#e0e7ff; padding:1px 6px; border-radius:4px;">🧾 નં: ${item.receiptNo}</small>` : ''}
                     ${item.hastakName ? `<br><small style="color:#0369a1;">↳ હસ્તક: ${item.hastakName} ${item.hastakMobile ? '(' + item.hastakMobile + ')' : ''}</small>` : ''}
                     ${watchmanStr}  
@@ -10361,6 +10433,7 @@
         let savedRole = localStorage.getItem("persistentLoggedUserRole") || sessionStorage.getItem("loggedUserRole");
         if (savedRole) {  
           currentUserRole = savedRole;
+          window.currentOperatorName = localStorage.getItem("persistentLoggedUserName") || (currentUserRole === 'admin' ? "Admin" : "Staff");
             if (currentUserRole === "admin") {
                 canUserEdit = true;
                 canUserDelete = true;
