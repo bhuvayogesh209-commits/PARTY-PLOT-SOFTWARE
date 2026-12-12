@@ -3063,66 +3063,254 @@
         // 📑 Party Ledger Statement Functions
         let currentPartyStatementList = [];
 
+        // 🗓️ ઇનપુટ તારીખ (YYYY-MM-DD કે DD-MM-YYYY) ને સુરક્ષિત રીતે Date માં ફેરવતું હેલ્પર
+        function parseFilterDateSafe(str, isEnd) {
+            if (!str) return isEnd ? new Date(2099, 11, 31, 23, 59, 59) : new Date(1970, 0, 1, 0, 0, 0);
+            str = String(str).trim();
+            let y, m, d;
+            if (str.includes("-")) {
+                let p = str.split("-");
+                if (p[0].length === 4) { // YYYY-MM-DD
+                    y = parseInt(p[0], 10); m = parseInt(p[1], 10) - 1; d = parseInt(p[2], 10);
+                } else if (p[2].length === 4) { // DD-MM-YYYY
+                    d = parseInt(p[0], 10); m = parseInt(p[1], 10) - 1; y = parseInt(p[2], 10);
+                }
+            } else if (str.includes("/")) {
+                let p = str.split("/");
+                if (p[2].length === 4) { // DD/MM/YYYY
+                    d = parseInt(p[0], 10); m = parseInt(p[1], 10) - 1; y = parseInt(p[2], 10);
+                } else if (p[0].length === 4) { // YYYY/MM/DD
+                    y = parseInt(p[0], 10); m = parseInt(p[1], 10) - 1; d = parseInt(p[2], 10);
+                }
+            }
+            if (y && !isNaN(y) && !isNaN(m) && !isNaN(d)) {
+                return isEnd ? new Date(y, m, d, 23, 59, 59, 999) : new Date(y, m, d, 0, 0, 0, 0);
+            }
+            let fb = new Date(str);
+            if (!isNaN(fb.getTime())) {
+                if (isEnd) fb.setHours(23, 59, 59, 999);
+                else fb.setHours(0, 0, 0, 0);
+                return fb;
+            }
+            return isEnd ? new Date(2099, 11, 31, 23, 59, 59) : new Date(1970, 0, 1, 0, 0, 0);
+        }
+
+        // 🔍 બુકિંગમાંથી તારીખ કોઈપણ ફોર્મેટમાં હોય તો પણ સાચી પકડતું અચૂક ફંક્શન
+        function parseBookingSafeDate(b, bKey) {
+            let y = null, m = null, d = null;
+            let k = b.dateKey || b.baseDateKey || bKey || "";
+
+            // ૧. key માંથી શોધો (દા.ત. bk_2025_05_12_morning અથવા bk_12_05_2025)
+            if (k && k.includes("_")) {
+                let clean = k.replace(/^bk_/, "");
+                let p = clean.split("_");
+                if (p.length >= 3) {
+                    if (p[0].length === 4) { // YYYY_MM_DD
+                        y = parseInt(p[0], 10); m = parseInt(p[1], 10) - 1; d = parseInt(p[2], 10);
+                    } else if (p[2].length === 4) { // DD_MM_YYYY
+                        d = parseInt(p[0], 10); m = parseInt(p[1], 10) - 1; y = parseInt(p[2], 10);
+                    }
+                }
+            }
+
+            // ૨. b.date માંથી શોધો (DD/MM/YYYY અથવા YYYY-MM-DD)
+            if ((!y || isNaN(y)) && b.date) {
+                let dStr = String(b.date).trim();
+                if (dStr.includes("/")) {
+                    let p = dStr.split("/");
+                    if (p.length === 3) {
+                        if (p[2].length === 4) { d = parseInt(p[0], 10); m = parseInt(p[1], 10) - 1; y = parseInt(p[2], 10); }
+                        else if (p[0].length === 4) { y = parseInt(p[0], 10); m = parseInt(p[1], 10) - 1; d = parseInt(p[2], 10); }
+                    }
+                } else if (dStr.includes("-")) {
+                    let p = dStr.split("-");
+                    if (p.length === 3) {
+                        if (p[0].length === 4) { y = parseInt(p[0], 10); m = parseInt(p[1], 10) - 1; d = parseInt(p[2], 10); }
+                        else if (p[2].length === 4) { d = parseInt(p[0], 10); m = parseInt(p[1], 10) - 1; y = parseInt(p[2], 10); }
+                    }
+                }
+            }
+
+            // ૩. b.rawDate માંથી શોધો
+            if ((!y || isNaN(y)) && b.rawDate) {
+                let p = String(b.rawDate).split("-");
+                if (p.length === 3 && p[0].length === 4) {
+                    y = parseInt(p[0], 10); m = parseInt(p[1], 10) - 1; d = parseInt(p[2], 10);
+                }
+            }
+
+            // ૪. b.timestamp માંથી શોધો
+            if ((!y || isNaN(y)) && b.timestamp) {
+                let dt = new Date(b.timestamp);
+                if (!isNaN(dt.getTime())) {
+                    y = dt.getFullYear(); m = dt.getMonth(); d = dt.getDate();
+                }
+            }
+
+            if (y && !isNaN(y) && m !== null && !isNaN(m) && d && !isNaN(d)) {
+                let dt = new Date(y, m, d, 12, 0, 0);
+                let display = `${String(d).padStart(2, '0')}/${String(m + 1).padStart(2, '0')}/${y}`;
+                return { dateObj: dt, displayDate: display };
+            }
+
+            return { dateObj: new Date(2025, 0, 1, 12, 0, 0), displayDate: "-" };
+        }
+
         function openPartyStatementModal() {
             let now = new Date();
-            let firstDay = new Date(now.getFullYear(), 0, 1).toISOString().slice(0, 10);
-            let today = now.toISOString().slice(0, 10);
-            document.getElementById("partyStartDate").value = firstDay;
-            document.getElementById("partyEndDate").value = today;
+            // બાય-ડિફોલ્ટ ૨૦૨૪ થી ૨૦૨૮ સુધીની તારીખ રાખવી જેથી બધા જ ૮૦ બુકિંગ તરત દેખાય
+            document.getElementById("partyStartDate").value = "2024-01-01";
+            document.getElementById("partyEndDate").value = `${now.getFullYear() + 2}-12-31`;
             document.getElementById("partySearchInput").value = "";
+
+            // લાઈવ સર્ચ અને લાઈવ તારીખ ફિલ્ટરિંગ ઇવેન્ટ્સ જોડવી
+            let searchInp = document.getElementById("partySearchInput");
+            if (searchInp) {
+                searchInp.oninput = generatePartyStatement;
+                searchInp.onkeyup = generatePartyStatement;
+            }
+            let sDateInp = document.getElementById("partyStartDate");
+            if (sDateInp) sDateInp.onchange = generatePartyStatement;
+            let eDateInp = document.getElementById("partyEndDate");
+            if (eDateInp) eDateInp.onchange = generatePartyStatement;
+
             generatePartyStatement();
             document.getElementById("partyLedgerModal").style.display = "flex";
         }
-        function closePartyStatementModal() { document.getElementById("partyLedgerModal").style.display = "none"; }
 
+        function closePartyStatementModal() { 
+            document.getElementById("partyLedgerModal").style.display = "none"; 
+        }
+
+        // 📑 સંપૂર્ણ ૪ ફાર્મના તમામ ૮૦+ બુકિંગ પાર્ટી ખાતાવહીમાં લાવતું અને લાઈવ સર્ચ કરતું માસ્ટર ફંક્શન
         function generatePartyStatement() {
-            let sDate = document.getElementById("partyStartDate").value;
-            let eDate = document.getElementById("partyEndDate").value;
-            let search = document.getElementById("partySearchInput").value.toLowerCase().trim();
+            let sDateVal = document.getElementById("partyStartDate").value;
+            let eDateVal = document.getElementById("partyEndDate").value;
+            let search = (document.getElementById("partySearchInput").value || "").toLowerCase().trim();
 
-            if (!sDate || !eDate) { alert("કૃપા કરીને તારીખ પસંદ કરો!"); return; }
-
-            let start = new Date(sDate + "T00:00:00");
-            let end = new Date(eDate + "T23:59:59");
+            let start = parseFilterDateSafe(sDateVal, false);
+            let end = parseFilterDateSafe(eDateVal, true);
 
             currentPartyStatementList = [];
             let sumBill = 0, sumAdv = 0, sumBal = 0;
 
-            for (let fId in cachedAllFarmBookings) {
-                let farmB = cachedAllFarmBookings[fId] || {};
-                for (let bKey in farmB) {
-                    let b = farmB[bKey];
-                    if (!b || !b.customerName) continue;
+            // ૧. તમામ સ્ત્રોતોમાંથી બધા જ બુકિંગ એકઠા કરવા (એક પણ બુકિંગ છૂટશે નહીં)
+            let allBookingsList = [];
+            let seenKeys = new Set();
 
-                    let parts = (b.dateKey || "").replace("bk_", "").split("_");
-                    if (parts.length < 3) continue;
-                    let bDate = new Date(`${parts[0]}-${parts[1]}-${parts[2]}T12:00:00`);
+            function collectBooking(b, fId, bKey) {
+                if (!b || !b.customerName || b.status === 'available') return;
+                let uId = `${b.farmId || fId || ''}_${b.dateKey || b.baseDateKey || bKey || ''}_${b.slot || ''}_${(b.customerName || '').trim()}_${(b.mobile || '').trim()}`;
+                if (seenKeys.has(uId)) return;
+                seenKeys.add(uId);
+                allBookingsList.push({ b: b, fId: fId, bKey: bKey });
+            }
 
-                    if (bDate >= start && bDate <= end) {
-                        if (search && !b.customerName.toLowerCase().includes(search) && !(b.mobile || "").includes(search)) continue;
-
-                        let bill = parseFloat(b.totalAmount || 0);
-                        let adv = parseFloat(b.advanceAmount || 0);
-                        let bal = parseFloat(b.balanceAmount || 0);
-
-                        sumBill += bill; sumAdv += adv; sumBal += bal;
-
-                        let modes = (b.payments || []).map(p => {
-                            let m = p.mode === 'cheque' ? 'ચેક' : (p.mode === 'gpay' ? 'GPay' : 'રોકડ');
-                            return `${m} (₹${p.amount})`;
-                        }).join(", ") || "રોકડ";
-
-                        currentPartyStatementList.push({
-                            date: `${parts[2]}/${parts[1]}/${parts[0]}`,
-                            name: b.customerName,
-                            mobile: b.mobile || "-",
-                            farmName: b.farmName || fId,
-                            shift: b.slot === 'fullday' ? 'આખો દિવસ' : (b.slot === 'evening' ? 'સાંજ' : 'સવાર'),
-                            bill, adv, bal, modes, status: b.status
-                        });
-                    }
+            // (A) મેમરી cachedAllFarmBookings
+            if (typeof cachedAllFarmBookings !== "undefined" && cachedAllFarmBookings) {
+                for (let f in cachedAllFarmBookings) {
+                    let farmB = cachedAllFarmBookings[f] || {};
+                    for (let k in farmB) collectBooking(farmB[k], f, k);
                 }
             }
+
+            // (B) localStorage cached_all_farm_bookings
+            try {
+                let localAll = JSON.parse(localStorage.getItem("cached_all_farm_bookings") || "{}");
+                for (let f in localAll) {
+                    let farmB = localAll[f] || {};
+                    for (let k in farmB) collectBooking(farmB[k], f, k);
+                }
+            } catch(e){}
+
+            // (C) દરેક અલગ ફાર્મ કૅશ (cached_bookings_farm_1, farm_2, farm_3, farm_4...)
+            try {
+                let cFarms = JSON.parse(localStorage.getItem("cached_farms") || "{}");
+                for (let f in cFarms) {
+                    let fBookings = JSON.parse(localStorage.getItem("cached_bookings_" + f) || "{}");
+                    for (let k in fBookings) collectBooking(fBookings[k], f, k);
+                }
+            } catch(e){}
+
+            // (D) હાલનું એક્ટિવ ફાર્મ cloudBookings
+            if (typeof cloudBookings !== "undefined" && cloudBookings) {
+                let curF = typeof currentFarmId !== "undefined" ? currentFarmId : "farm_1";
+                for (let k in cloudBookings) collectBooking(cloudBookings[k], curF, k);
+            }
+
+            // (E) system_master_auto_backup
+            try {
+                let autoB = JSON.parse(localStorage.getItem("system_master_auto_backup") || "{}");
+                let afb = autoB.allFarmBookings || {};
+                for (let f in afb) {
+                    let farmB = afb[f] || {};
+                    for (let k in farmB) collectBooking(farmB[k], f, k);
+                }
+            } catch(e){}
+
+            // (F) LocalStorage માં રહેલા ડાયરેક્ટ bk_ કીઝ
+            try {
+                for (let i = 0; i < localStorage.length; i++) {
+                    let lKey = localStorage.key(i);
+                    if (lKey && lKey.startsWith("bk_")) {
+                        try {
+                            let item = JSON.parse(localStorage.getItem(lKey));
+                            if (item && item.customerName) collectBooking(item, item.farmId || "farm_1", lKey);
+                        } catch(e){}
+                    }
+                }
+            } catch(e){}
+
+            // ૨. ફિલ્ટરિંગ અને ગણતરી (તારીખ અને સર્ચ બંને સાથે)
+            allBookingsList.forEach(entry => {
+                let b = entry.b;
+                let fId = entry.fId;
+                let bKey = entry.bKey;
+
+                let { dateObj: bDate, displayDate } = parseBookingSafeDate(b, bKey);
+
+                // તારીખ ચકાસણી
+                if (bDate < start || bDate > end) return;
+
+                // સર્ચ ચકાસણી (નામ, મોબાઈલ, રસીદ નં, હસ્તક, ફાર્મ કે ઇવેન્ટ)
+                if (search) {
+                    let haystack = `${b.customerName || ''} ${b.mobile || ''} ${b.receiptNo || ''} ${b.hastakName || ''} ${b.farmName || ''} ${b.event || ''}`.toLowerCase();
+                    if (!haystack.includes(search)) return;
+                }
+
+                let bill = parseFloat(b.totalAmount || 0);
+                let adv = parseFloat(b.advanceAmount || 0);
+                let bal = parseFloat(b.balanceAmount || 0);
+
+                sumBill += bill; 
+                sumAdv += adv; 
+                sumBal += bal;
+
+                let modes = (b.payments || []).map(p => {
+                    let m = p.mode === 'cheque' ? 'ચેક' : (p.mode === 'gpay' ? 'GPay' : 'રોકડ');
+                    return `${m} (₹${parseFloat(p.amount || 0).toLocaleString('en-IN')})`;
+                }).join(", ");
+                if (!modes) modes = adv > 0 ? "રોકડ" : "-";
+
+                let shiftLabel = b.slot === 'fullday' ? 'આખો દિવસ' : (b.slot === 'evening' ? 'સાંજ' : 'સવાર');
+
+                currentPartyStatementList.push({
+                    timestamp: bDate.getTime(),
+                    date: displayDate,
+                    name: b.customerName,
+                    mobile: b.mobile || "-",
+                    farmName: b.farmName || fId,
+                    shift: shiftLabel,
+                    bill: bill, 
+                    adv: adv, 
+                    bal: bal, 
+                    modes: modes, 
+                    status: b.status
+                });
+            });
+
+            // તારીખ મુજબ ક્રમબદ્ધ ગોઠવો
+            currentPartyStatementList.sort((a, b) => a.timestamp - b.timestamp);
 
             document.getElementById("partyRptTotalBill").innerText = "₹" + sumBill.toLocaleString('en-IN');
             document.getElementById("partyRptTotalAdv").innerText = "₹" + sumAdv.toLocaleString('en-IN');
@@ -3132,24 +3320,23 @@
             tbody.innerHTML = "";
 
             if (currentPartyStatementList.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:15px; color:#94a3b8;">આ સમયગાળામાં કોઈ પાર્ટી રેકોર્ડ મળ્યો નથી.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:15px; color:#94a3b8;">પસંદ કરેલ સમયગાળા અથવા સર્ચમાં કોઈ પાર્ટી રેકોર્ડ મળ્યો નથી.</td></tr>`;
                 return;
             }
 
             currentPartyStatementList.forEach(item => {
                 let row = `<tr>
-                    <td style="padding:6px;">${item.date}</td>
+                    <td style="padding:6px; white-space:nowrap;"><b>${item.date}</b></td>
                     <td style="padding:6px;"><b>${item.name}</b> <small style="color:#64748b;">(${item.mobile})</small></td>
-                    <td style="padding:6px;">${item.farmName} (${item.shift})</td>
-                    <td style="padding:6px; text-align:right;">₹${item.bill.toLocaleString('en-IN')}</td>
-                    <td style="padding:6px; text-align:right; color:#10b981; font-weight:700;">₹${item.adv.toLocaleString('en-IN')}</td>
-                    <td style="padding:6px; text-align:right; color:${item.bal > 0 ? '#ef4444' : '#10b981'}; font-weight:700;">₹${item.bal.toLocaleString('en-IN')}</td>
+                    <td style="padding:6px;"><span style="background:#e0e7ff; color:#3730a3; padding:1px 6px; border-radius:4px; font-size:11px; font-weight:700;">${item.farmName}</span> <small>(${item.shift})</small></td>
+                    <td style="padding:6px; text-align:right; font-weight:700;">₹${item.bill.toLocaleString('en-IN')}</td>
+                    <td style="padding:6px; text-align:right; color:#10b981; font-weight:800;">₹${item.adv.toLocaleString('en-IN')}</td>
+                    <td style="padding:6px; text-align:right; color:${item.bal > 0 ? '#ef4444' : '#10b981'}; font-weight:800;">₹${item.bal.toLocaleString('en-IN')}</td>
                     <td style="padding:6px; font-size:11px; text-align:center;">${item.modes}</td>
                 </tr>`;
                 tbody.innerHTML += row;
             });
         }
-
         function printPartyStatementReport() {
             if (currentPartyStatementList.length === 0) return;
             let sDate = document.getElementById("partyStartDate").value;
@@ -9046,6 +9233,7 @@
         let endRawDate = document.getElementById("bookingEndDate").value;
         let targetBaseKeys = [selectedDateBaseKey];
 
+        // મલ્ટીપલ તારીખ બુકિંગમાં માત્ર પહેલી તારીખે જ પેકેજ અને એક્સ્ટ્રા ચાર્જ રાખવા અને બાકીની તારીખોમાં ફક્ત નામ-મોબાઈલ રાખવા માટેનો સુધારો
         if (isMultiDate && endRawDate) {
             let startParts = selectedDateBaseKey.replace(STORAGE_PREFIX, "").split("_");
             let startDate = new Date(parseInt(startParts[0]), parseInt(startParts[1]) - 1, parseInt(startParts[2]));
@@ -9077,9 +9265,9 @@
         targetBaseKeys.forEach((baseKey, idx) => {
             let fullKey = `${baseKey}_${selectedSlot}`;
             let loggedInPerson = window.currentOperatorName || localStorage.getItem("persistentLoggedUserName") || (currentUserRole === 'admin' ? "Admin" : "Staff");
-            let isPrimaryDate = (idx === 0); // પહેલી તારીખ (દા.ત. ૨૪ તારીખ)
+            let isPrimaryDate = (idx === 0); // માત્ર પહેલી તારીખ (દા.ત. ૨૪ તારીખ)
 
-            // 📅 ૨૫ તારીખ જેવી બીજી તારીખોમાં પેમેન્ટ, વોચમેન અને એક્સ્ટ્રા વસ્તુઓ ખાલી (૦) રહેશે
+            // 📅 ૨૫ તારીખ જેવી પછીની તારીખોમાં પેકેજ, એક્સ્ટ્રા વસ્તુઓ, ચાર્જ અને પેમેન્ટ શૂન્ય (૦) રહેશે, માત્ર નામ અને મોબાઈલ આવશે
             let dayWatchmanCount = isPrimaryDate ? wCount : 0;
             let dayWatchmanRate = isPrimaryDate ? wRate : 0;
             let dayWatchmanTotal = isPrimaryDate ? wTotal : 0;
@@ -9091,8 +9279,8 @@
 
             let dayPayments = isPrimaryDate ? currentPaymentsList : [];
             let dayAdvance = isPrimaryDate ? advanceAmount : 0;
-            let dayTotal = isPrimaryDate ? totalAmount : basePackage;
-            let dayBalance = isPrimaryDate ? balanceAmount : basePackage;
+            let dayTotal = isPrimaryDate ? totalAmount : 0;         // પાછલી તારીખોમાં કુલ રકમ ૦
+            let dayBalance = isPrimaryDate ? balanceAmount : 0;     // પાછલી તારીખોમાં બાકી રકમ ૦
             let dayStatus = isPrimaryDate ? status : "pending";
             let dayReceiptNo = isPrimaryDate ? receiptNo : "";
 
@@ -9125,7 +9313,7 @@
                 bookingNote1: note1,
                 bookingNote2: note2,
                 bookingNote3: note3,
-                basePackageAmount: basePackage,
+                basePackageAmount: isPrimaryDate ? basePackage : 0,
                 extraItems: dayExtraItems,
                 totalExtraAmount: dayTotalExtra,
                 cleaningCharge: dayCleaning,
@@ -9136,7 +9324,7 @@
                 balanceAmount: dayBalance,
                 payments: dayPayments,
                 status: dayStatus
-            };      
+            };   
             let keysToRemove = [baseKey];
             if (selectedSlot === 'fullday') {
                 keysToRemove.push(`${baseKey}_morning`, `${baseKey}_evening`);
@@ -9180,6 +9368,7 @@
         filterData();
 
         // ⚡ સુપરફાસ્ટ સ્પીડ: બુકિંગ તરત ૦.૧ સેકન્ડમાં સેવ થશે અને એન્ટ્રી શાંતિથી બેકગ્રાઉન્ડમાં રોજમેળમાં જતી રહેશે
+        // START NEW CODE - સુપર ફાસ્ટ સ્પીડ એન્જિન (Asynchronous & Non-Blocking Background Sync - એક પણ ફીચર હટાવ્યા વગર)
         setTimeout(() => {
             if (navigator.onLine && (currentPaymentsList || []).length > 0) {
                 let primaryBaseKey = targetBaseKeys[0];
@@ -9203,7 +9392,6 @@
                             autoSource: "બુકિંગ",
                             timestamp: Date.now()
                         };
-                        // સીધું Firebase રોજમેળમાં સેવ
                         firebase.database().ref("daily_rojmel/" + rId).set(rData);
                         if (typeof cloudRojmel !== "undefined") {
                             cloudRojmel[rId] = rData;
@@ -9216,7 +9404,6 @@
 
         let dateCountMsg = targetBaseKeys.length > 1 ? ` (કુલ ${targetBaseKeys.length} તારીખો બુક થઈ)` : '';
 
-        // 📲 એક જ ક્લિકમાં WhatsApp અથવા Print મોકલવું
         if (afterAction === 'whatsapp') {
             sendWhatsAppReceipt();
             closeModal();
