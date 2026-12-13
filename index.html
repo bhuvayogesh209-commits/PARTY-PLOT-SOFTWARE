@@ -8926,8 +8926,14 @@
         document.getElementById("cleaningCharge").value = "";
         if (document.getElementById("otherExtraCharge")) document.getElementById("otherExtraCharge").value = "";
         if (document.getElementById("otherExtraChargeNote")) document.getElementById("otherExtraChargeNote").value = "";
-        document.getElementById("totalAmount").value = "";
-        document.getElementById("bookingStatus").value = "pending";
+        document.getElementById("totalAmount").value = "";  
+       
+        // 🛠️ સુધારો: નવું બુકિંગ કરતી વખતે સ્ટેટસ બાય-ડિફોલ્ટ હંમેશા 'ok' (ઓકે) જ રહેશે
+        let statusEl = document.getElementById("bookingStatus");
+        if (statusEl) {
+            statusEl.value = "ok";
+        }
+
         currentPaymentsList = [];
         currentExtraItemsList = [];
 
@@ -9037,8 +9043,12 @@
             document.getElementById("cleaningCharge").value = data.cleaningCharge || "";
             if (document.getElementById("otherExtraCharge")) document.getElementById("otherExtraCharge").value = data.otherExtraCharge || "";
             if (document.getElementById("otherExtraChargeNote")) document.getElementById("otherExtraChargeNote").value = data.otherExtraChargeNote || "";
-            document.getElementById("totalAmount").value = data.totalAmount || "";  
-            document.getElementById("bookingStatus").value = data.status || "pending";
+            document.getElementById("totalAmount").value = data.totalAmount || "";    
+             // 🛠️ સુધારો: ડેટા લોડ કરતી વખતે સેવ કરેલું સાચું સ્ટેટસ સીધું સેટ કરો અને calculateBalance ને તેને બદલવા ન દો
+            let statusEl = document.getElementById("bookingStatus");
+            if (statusEl) {
+                statusEl.value = data.status || "pending";
+            }
 
             currentExtraItemsList = (data.extraItems && Array.isArray(data.extraItems)) ? [...data.extraItems] : [];
 
@@ -9053,7 +9063,7 @@
             renderExtraItemsTable();
             renderPaymentHistory();
             
-            // 🛠️ સુધારો: 'true' મોકલવાથી ડેટાબેઝમાં સેવ કરેલું સાચું સ્ટેટસ (Partial/OK/Pending) ક્યારેય ઓટો-બદલાશે નહીં!
+            // અહી calculateBalance(true) પાસ કરવાથી સ્ટેટસ ક્યારેય બદલાશે નહીં
             calculateBalance(true);
         } else {
             clearBookingFormFields();
