@@ -8661,30 +8661,30 @@
         calculateBalance(true);
     }
 
-    // ⚖️ ઓટોમેટિક બેલેન્સ અને સ્ટેટસ ગણતરી (અડધા પેમેન્ટ માટે 'partial' ઘાટો પીળો)
-    function calculateBalance(preserveExistingOk = false) {
+   // ⚖️ ઓટોમેટિક બેલેન્સ અને સ્ટેટસ ગણતરી (યુઝરે પસંદ કરેલ સ્ટેટસ ક્યારેય ઓવરરાઈટ નહીં થાય)
+    function calculateBalance(preserveExistingOk = true) {
         let total = parseFloat(document.getElementById("totalAmount").value) || 0;
         let totalPaid = currentPaymentsList.reduce((sum, item) => sum + parseFloat(item.amount || 0), 0);
         
         document.getElementById("advanceAmount").value = totalPaid;     
-           let balance = Math.max(0, total - totalPaid);
+        let balance = Math.max(0, total - totalPaid);
         document.getElementById("balanceAmount").value = balance;
 
         let statusSelect = document.getElementById("bookingStatus");  
+        if (!statusSelect) return;
         
-        // 🛠️ જો preserveExistingOk ટ્રુ હોય તો યુઝરે પસંદ કરેલું સ્ટેટસ એમનેમ જ રહેવા દેવું
-        if (preserveExistingOk) {
+        // 🛠️ યુઝરે ડ્રોપડાઉનમાંથી જે પણ સ્ટેટસ (ઓકે, અડધું પેમેન્ટ, પૂર્ણ કે બાકી) પસંદ કર્યું હોય તે ક્યારેય બદલાશે નહીં
+        let curVal = statusSelect.value;
+        if (curVal === "ok" || curVal === "partial" || curVal === "paid" || curVal === "pending") {
             return;
         }
 
-        if (statusSelect) {
-            if (total > 0 && balance === 0) {
-                statusSelect.value = "paid";
-            } else if (total > 0 && totalPaid > 0 && balance > 0) {
-                statusSelect.value = "partial";
-            } else if (total > 0 && balance > 0) {
-                statusSelect.value = "pending";
-            }
+        if (total > 0 && balance === 0) {
+            statusSelect.value = "paid";
+        } else if (total > 0 && totalPaid > 0 && balance > 0) {
+            statusSelect.value = "partial";
+        } else if (total > 0 && balance > 0) {
+            statusSelect.value = "pending";
         }
     }
     function onBookingPaymentModeChange() {
@@ -9282,10 +9282,13 @@
         let advanceAmount = currentPaymentsList.reduce((sum, item) => sum + parseFloat(item.amount || 0), 0);
         let balanceAmount = Math.max(0, totalAmount - advanceAmount);
 
-        // 🛠️ સુધારો: યુઝરે જે ડ્રોપડાઉનમાંથી સિલેક્ટ કર્યું હોય તે જ સ્ટેટસ ૧૦૦% સેવ થશે.
-        let manualSelectedStatus = document.getElementById("bookingStatus").value;
+        // 🛠️ સુધારો: યુઝરે ડ્રોપડાઉનમાંથી જે પણ સ્ટેટસ (ઓકે, અડધું પેમેન્ટ, પૂર્ણ, બાકી) પસંદ કર્યું હોય તે જ કન્ફર્મ સેવ થશે
+        let statusSelectEl = document.getElementById("bookingStatus");
+        let manualSelectedStatus = statusSelectEl ? statusSelectEl.value : "";
         if (manualSelectedStatus && manualSelectedStatus !== "available") {
             status = manualSelectedStatus;
+        } else if (status && status !== "available") {
+            // અગાઉનું નક્કી કરેલું સ્ટેટસ જળવાઈ રહેશે
         } else {
             if (balanceAmount === 0 && totalAmount > 0) {
                 status = "paid";
@@ -9418,6 +9421,16 @@
                 cloudBookings[fullKey] = bookingData;
             }
             cachedAllFarmBookings[targetFarmId][fullKey] = bookingData;
+
+            // 🛠️ જૂની કતાર (offline_sync_queue) સાફ કરો જેથી જૂનું સ્ટેટસ ક્યારેય પાછું ન આવે
+            try {
+                let queue = JSON.parse(localStorage.getItem("offline_sync_queue") || "[]");
+                queue = queue.filter(item => {
+                    let p = item.path || (item.farmId && item.dateKey ? `farm_bookings/${item.farmId}/${item.dateKey}` : "");
+                    return p !== `farm_bookings/${targetFarmId}/${fullKey}` && !keysToRemove.some(k => p === `farm_bookings/${targetFarmId}/${k}`);
+                });
+                localStorage.setItem("offline_sync_queue", JSON.stringify(queue));
+            } catch(e) {}
 
             if (navigator.onLine) {   
                 let targetRef = firebase.database().ref("farm_bookings").child(targetFarmId);
