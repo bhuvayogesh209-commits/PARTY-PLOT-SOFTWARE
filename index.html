@@ -8666,22 +8666,31 @@
         let total = parseFloat(document.getElementById("totalAmount").value) || 0;
         let totalPaid = currentPaymentsList.reduce((sum, item) => sum + parseFloat(item.amount || 0), 0);
         
-        document.getElementById("advanceAmount").value = totalPaid;
-        let balance = Math.max(0, total - totalPaid);
+        document.getElementById("advanceAmount").value = totalPaid;   
+          let balance = Math.max(0, total - totalPaid);
         document.getElementById("balanceAmount").value = balance;
 
-        let statusSelect = document.getElementById("bookingStatus");
-        if (preserveExistingOk && statusSelect.value === "ok") return;
+        let statusSelect = document.getElementById("bookingStatus");  
+        
+        // 🛠️ સુધારો: જો યુઝરે જાતે 'ok' અથવા 'partial' કે અન્ય સ્ટેટસ સિલેક્ટ કર્યું હોય તો ઓટોમેટિક ઓવરરાઈટ ન થાય
+        if (preserveExistingOk && statusSelect && statusSelect.value) {
+            return;
+        }
 
-        if (total > 0 && balance === 0) {
-            statusSelect.value = "paid";
-        } else if (total > 0 && totalPaid > 0 && balance > 0) {
-            statusSelect.value = "partial"; // 🟡 ઘાટો પીળો
-        } else if (total > 0 && balance > 0 && statusSelect.value !== "ok") {
-            statusSelect.value = "pending";
+        if (statusSelect) {
+            if (total > 0 && balance === 0) {
+                statusSelect.value = "paid";
+            } else if (total > 0 && totalPaid > 0 && balance > 0) {
+                if (statusSelect.value !== "partial" && statusSelect.value !== "pending") {
+                    statusSelect.value = "partial";
+                }
+            } else if (total > 0 && balance > 0 && statusSelect.value !== "ok") {
+                if (statusSelect.value !== "pending" && statusSelect.value !== "partial") {
+                    statusSelect.value = "pending";
+                }
+            }
         }
     }
-
     function onBookingPaymentModeChange() {
         let mode = document.getElementById("newPaymentMode").value;
         let grp = document.getElementById("bookingPayRefGroup");
@@ -9261,11 +9270,12 @@
         let otherCharge = parseFloat(document.getElementById("otherExtraCharge") ? document.getElementById("otherExtraCharge").value : 0) || 0;
         let otherChargeNote = document.getElementById("otherExtraChargeNote") ? document.getElementById("otherExtraChargeNote").value.trim() : "";
 
-        let totalAmount = basePackage + extraTotal + kachara + otherCharge + wTotal;
+           let totalAmount = basePackage + extraTotal + kachara + otherCharge + wTotal;
         let advanceAmount = currentPaymentsList.reduce((sum, item) => sum + parseFloat(item.amount || 0), 0);
         let balanceAmount = Math.max(0, totalAmount - advanceAmount);
 
-          let manualSelectedStatus = document.getElementById("bookingStatus").value;
+        // 🛠️ સુધારો: યુઝરે જે ડ્રોપડાઉનમાંથી સિલેક્ટ કર્યું હોય તે જ સ્ટેટસ ૧૦૦% સેવ થશે.
+        let manualSelectedStatus = document.getElementById("bookingStatus").value;
         if (manualSelectedStatus && manualSelectedStatus !== "available") {
             status = manualSelectedStatus;
         } else {
