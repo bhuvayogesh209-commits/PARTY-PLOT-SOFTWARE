@@ -5902,7 +5902,7 @@
             </div>
         </div>
 
-        <!-- સુધારો ૪: ઘાટો પીળો/નારંગી બેજ સાથે સ્ટેટસ -->
+        <!-- સુધારો ૪: ઘાટો પીળો/નારંગી બેજ સાથે સ્ટેટસ (ઓટો-ઓવરરાઇડ બ્લોક ફિક્સ સાથે) -->
         <div class="form-group">
             <label style="font-weight:700;">બુકિંગ સ્ટેટસ (Status)</label>
             <select id="bookingStatus" class="form-control" style="font-weight:700;"> 
@@ -8913,7 +8913,7 @@
         document.getElementById("totalAmount").value = "";  
        
         // 🛠️ સુધારો: નવું બુકિંગ કરતી વખતે સ્ટેટસ બાય-ડિફોલ્ટ હંમેશા 'ok' (ઓકે) જ રહેશે
-        let statusEl = document.getElementById("bookingStatus");
+        let statusEl = document.getElementById("bookingStatus"); 
         if (statusEl) {
             statusEl.value = "ok";
         }
@@ -9027,8 +9027,8 @@
             document.getElementById("cleaningCharge").value = data.cleaningCharge || "";
             if (document.getElementById("otherExtraCharge")) document.getElementById("otherExtraCharge").value = data.otherExtraCharge || "";
             if (document.getElementById("otherExtraChargeNote")) document.getElementById("otherExtraChargeNote").value = data.otherExtraChargeNote || "";
-            document.getElementById("totalAmount").value = data.totalAmount || "";    
-             // 🛠️ સુધારો: ડેટા લોડ કરતી વખતે સેવ કરેલું સાચું સ્ટેટસ સીધું સેટ કરો અને calculateBalance ને તેને બદલવા ન દો
+            document.getElementById("totalAmount").value = data.totalAmount || "";     
+              // 🛠️ સુધારો: બુકિંગ એડિટ કરતી વખતે ડેટાબેઝમાં સેવ કરેલું સાચું સ્ટેટસ સીધું સેટ કરો
             let statusEl = document.getElementById("bookingStatus");
             if (statusEl) {
                 statusEl.value = data.status || "pending";
@@ -9047,15 +9047,22 @@
             renderExtraItemsTable();
             renderPaymentHistory();
             
-            // 🛠️ સુધારો: અહીં calculateBalance(true) ના બદલે સીધું બેલેન્સ ગણો જેથી ડ્રોપડાઉનનું સેવ કરેલું સ્ટેટસ ક્યારેય ન બદલાય
+            // 🛠️ ફિક્સ: રકમ અને એડવાન્સની ગણતરી કરો પરંતુ ડ્રોપડાઉનનું સ્ટેટસ બિલકુલ ન બદલાવા દો
             let total = parseFloat(document.getElementById("totalAmount").value) || 0;
             let totalPaid = currentPaymentsList.reduce((sum, item) => sum + parseFloat(item.amount || 0), 0);
             document.getElementById("advanceAmount").value = totalPaid;     
             document.getElementById("balanceAmount").value = Math.max(0, total - totalPaid);
+            
+            // જે સ્ટેટસ ડેટાબેઝમાં સેવ છે તે જ સ્ટેટસ ડ્રોપડાઉનમાં ફરીથી પાકું સેટ કરી દો
+            let finalStatusEl = document.getElementById("bookingStatus");
+            if (finalStatusEl && data.status) {
+                finalStatusEl.value = data.status;
+            }
         } else {
             clearBookingFormFields();
         }
     }
+    
     function openModal(year, month, day, slot = "morning") {
         if (currentFarmId === "ALL") {
             alert("⚠️ તમે હાલ 'બધા ફાર્મ' મોડમાં છો!\nનવું બુકિંગ ઉમેરવા માટે કૃપા કરીને પહેલા ઉપરથી ચોક્કસ ફાર્મ (જેમ કે સીતારામ વાડી) પસંદ કરો.");
