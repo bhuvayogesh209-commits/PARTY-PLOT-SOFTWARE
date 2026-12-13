@@ -3155,15 +3155,13 @@
 
             return { dateObj: new Date(2025, 0, 1, 12, 0, 0), displayDate: "-" };
         }
-
+       
         function openPartyStatementModal() {
             let now = new Date();
-            // બાય-ડિફોલ્ટ ૨૦૨૪ થી ૨૦૨૮ સુધીની તારીખ રાખવી જેથી બધા જ ૮૦ બુકિંગ તરત દેખાય
             document.getElementById("partyStartDate").value = "2024-01-01";
             document.getElementById("partyEndDate").value = `${now.getFullYear() + 2}-12-31`;
             document.getElementById("partySearchInput").value = "";
 
-            // લાઈવ સર્ચ અને લાઈવ તારીખ ફિલ્ટરિંગ ઇવેન્ટ્સ જોડવી
             let searchInp = document.getElementById("partySearchInput");
             if (searchInp) {
                 searchInp.oninput = generatePartyStatement;
@@ -3182,7 +3180,7 @@
             document.getElementById("partyLedgerModal").style.display = "none"; 
         }
 
-        // 📑 સંપૂર્ણ ૪ ફાર્મના તમામ ૮૦+ બુકિંગ પાર્ટી ખાતાવહીમાં લાવતું અને લાઈવ સર્ચ કરતું માસ્ટર ફંક્શન
+        // 📑 સંપૂર્ણ ૪ ફાર્મના તમામ બુકિંગ પાર્ટી ખાતાવહીમાં લાવતું અને ડુપ્લિકેટ દૂર કરતું માસ્ટર ફંક્શન
         function generatePartyStatement() {
             let sDateVal = document.getElementById("partyStartDate").value;
             let eDateVal = document.getElementById("partyEndDate").value;
@@ -3194,19 +3192,25 @@
             currentPartyStatementList = [];
             let sumBill = 0, sumAdv = 0, sumBal = 0;
 
-            // ૧. તમામ સ્ત્રોતોમાંથી બધા જ બુકિંગ એકઠા કરવા (એક પણ બુકિંગ છૂટશે નહીં)
-            let allBookingsList = [];
-            let seenKeys = new Set();
+            let uniqueBookingsMap = new Map();
 
             function collectBooking(b, fId, bKey) {
                 if (!b || !b.customerName || b.status === 'available') return;
-                let uId = `${b.farmId || fId || ''}_${b.dateKey || b.baseDateKey || bKey || ''}_${b.slot || ''}_${(b.customerName || '').trim()}_${(b.mobile || '').trim()}`;
-                if (seenKeys.has(uId)) return;
-                seenKeys.add(uId);
-                allBookingsList.push({ b: b, fId: fId, bKey: bKey });
+                
+                let cleanName = String(b.customerName || '').trim().toLowerCase();
+                let cleanMob = String(b.mobile || '').replace(/[^0-9]/g, '');
+                
+                let { dateObj: bDate, displayDate } = parseBookingSafeDate(b, bKey);
+                let dateStrISO = `${bDate.getFullYear()}-${String(bDate.getMonth() + 1).padStart(2, '0')}-${String(bDate.getDate()).padStart(2, '0')}`;
+
+                // યુનિક કી (તારીખ, નામ, મોબાઈલ, કુલ રકમ અને એડવાન્સ આધારે એક જ વાર ગણશે)
+                let uniqueKey = `${dateStrISO}_${cleanName}_${cleanMob}_${parseFloat(b.totalAmount || 0)}_${parseFloat(b.advanceAmount || 0)}`;
+
+                if (!uniqueBookingsMap.has(uniqueKey)) {
+                    uniqueBookingsMap.set(uniqueKey, { b: b, fId: fId, bKey: bKey, bDate: bDate, displayDate: displayDate });
+                }
             }
 
-            // (A) મેમરી cachedAllFarmBookings
             if (typeof cachedAllFarmBookings !== "undefined" && cachedAllFarmBookings) {
                 for (let f in cachedAllFarmBookings) {
                     let farmB = cachedAllFarmBookings[f] || {};
@@ -3214,7 +3218,6 @@
                 }
             }
 
-            // (B) localStorage cached_all_farm_bookings
             try {
                 let localAll = JSON.parse(localStorage.getItem("cached_all_farm_bookings") || "{}");
                 for (let f in localAll) {
@@ -3223,7 +3226,6 @@
                 }
             } catch(e){}
 
-            // (C) દરેક અલગ ફાર્મ કૅશ (cached_bookings_farm_1, farm_2, farm_3, farm_4...)
             try {
                 let cFarms = JSON.parse(localStorage.getItem("cached_farms") || "{}");
                 for (let f in cFarms) {
@@ -3232,13 +3234,11 @@
                 }
             } catch(e){}
 
-            // (D) હાલનું એક્ટિવ ફાર્મ cloudBookings
             if (typeof cloudBookings !== "undefined" && cloudBookings) {
                 let curF = typeof currentFarmId !== "undefined" ? currentFarmId : "farm_1";
                 for (let k in cloudBookings) collectBooking(cloudBookings[k], curF, k);
             }
 
-            // (E) system_master_auto_backup
             try {
                 let autoB = JSON.parse(localStorage.getItem("system_master_auto_backup") || "{}");
                 let afb = autoB.allFarmBookings || {};
@@ -3248,7 +3248,6 @@
                 }
             } catch(e){}
 
-            // (F) LocalStorage માં રહેલા ડાયરેક્ટ bk_ કીઝ
             try {
                 for (let i = 0; i < localStorage.length; i++) {
                     let lKey = localStorage.key(i);
@@ -3261,18 +3260,14 @@
                 }
             } catch(e){}
 
-            // ૨. ફિલ્ટરિંગ અને ગણતરી (તારીખ અને સર્ચ બંને સાથે)
-            allBookingsList.forEach(entry => {
+            uniqueBookingsMap.forEach((entry) => {
                 let b = entry.b;
                 let fId = entry.fId;
-                let bKey = entry.bKey;
+                let bDate = entry.bDate;
+                let displayDate = entry.displayDate;
 
-                let { dateObj: bDate, displayDate } = parseBookingSafeDate(b, bKey);
-
-                // તારીખ ચકાસણી
                 if (bDate < start || bDate > end) return;
 
-                // સર્ચ ચકાસણી (નામ, મોબાઈલ, રસીદ નં, હસ્તક, ફાર્મ કે ઇવેન્ટ)
                 if (search) {
                     let haystack = `${b.customerName || ''} ${b.mobile || ''} ${b.receiptNo || ''} ${b.hastakName || ''} ${b.farmName || ''} ${b.event || ''}`.toLowerCase();
                     if (!haystack.includes(search)) return;
@@ -3309,7 +3304,6 @@
                 });
             });
 
-            // તારીખ મુજબ ક્રમબદ્ધ ગોઠવો
             currentPartyStatementList.sort((a, b) => a.timestamp - b.timestamp);
 
             document.getElementById("partyRptTotalBill").innerText = "₹" + sumBill.toLocaleString('en-IN');
@@ -3324,8 +3318,9 @@
                 return;
             }
 
-            currentPartyStatementList.forEach(item => {
+            currentPartyStatementList.forEach((item, idx) => {
                 let row = `<tr>
+                    <td style="padding:6px; text-align:center; font-weight:bold;">${idx + 1}</td>
                     <td style="padding:6px; white-space:nowrap;"><b>${item.date}</b></td>
                     <td style="padding:6px;"><b>${item.name}</b> <small style="color:#64748b;">(${item.mobile})</small></td>
                     <td style="padding:6px;"><span style="background:#e0e7ff; color:#3730a3; padding:1px 6px; border-radius:4px; font-size:11px; font-weight:700;">${item.farmName}</span> <small>(${item.shift})</small></td>
@@ -3337,54 +3332,103 @@
                 tbody.innerHTML += row;
             });
         }
+
+        // 🖨️ પ્રિન્ટ ફંક્શન જેમાં પરફેક્ટ ક્રમ નંબર (૧, ૨, ૩...) આવે છે
         function printPartyStatementReport() {
-            if (currentPartyStatementList.length === 0) return;
+            if (currentPartyStatementList.length === 0) {
+                alert("પ્રિન્ટ કરવા માટે કોઈ ડેટા ઉપલબ્ધ નથી!");
+                return;
+            }
             let sDate = document.getElementById("partyStartDate").value;
             let eDate = document.getElementById("partyEndDate").value;
-            let win = window.open('', '_blank', 'width=850,height=650');
+            let search = document.getElementById("partySearchInput").value.trim();
+
+            let win = window.open('', '_blank', 'width=880,height=680');
             if (!win) {
                 alert("કૃપા કરીને બ્રાઉઝરમાં પોપ-અપ (Pop-up) Allow કરો!");
                 return;
             }
+
             let rows = "";
+            let totBill = 0, totAdv = 0, totBal = 0;
+
             currentPartyStatementList.forEach((p, idx) => {
+                totBill += p.bill;
+                totAdv += p.adv;
+                totBal += p.bal;
+
                 rows += `<tr>
-                    <td>${idx + 1}</td>
-                    <td>${p.date}</td>
-                    <td><b>${p.name}</b> (${p.mobile})</td>
-                    <td>${p.farmName}</td>
-                    <td style="text-align:right;">₹${p.bill.toLocaleString('en-IN')}</td>
-                    <td style="text-align:right; color:#10b981;">₹${p.adv.toLocaleString('en-IN')}</td>
-                    <td style="text-align:right; color:#ef4444;">₹${p.bal.toLocaleString('en-IN')}</td>
+                    <td style="text-align:center; font-weight:bold;">${idx + 1}</td>
+                    <td style="white-space:nowrap;"><b>${p.date}</b></td>
+                    <td><b>${p.name}</b> <small style="color:#64748b;">(${p.mobile})</small></td>
+                    <td><span style="background:#e0e7ff; padding:2px 6px; border-radius:4px; font-weight:bold; font-size:11px;">${p.farmName}</span> <small>(${p.shift})</small></td>
+                    <td style="text-align:right; font-weight:bold;">₹${p.bill.toLocaleString('en-IN')}</td>
+                    <td style="text-align:right; color:#10b981; font-weight:bold;">₹${p.adv.toLocaleString('en-IN')}</td>
+                    <td style="text-align:right; color:${p.bal > 0 ? '#ef4444' : '#10b981'}; font-weight:bold;">₹${p.bal.toLocaleString('en-IN')}</td>
+                    <td style="font-size:11px; text-align:center;">${p.modes}</td>
                 </tr>`;
             });
 
             win.document.write(`
                 <html>
                 <head>
-                    <title>પાર્ટી ખાતાવહી સ્ટેટમેન્ટ</title>
+                    <title>પાર્ટી ખાતાવહી સ્ટેટમેન્ટ રિપોર્ટ</title>
                     <style>
-                        body { font-family: Arial, sans-serif; padding: 25px; }
-                        table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 13px; }
-                        th, td { border: 1px solid #cbd5e1; padding: 7px; text-align: left; }
-                        th { background: #f1f5f9; }
+                        body { font-family: 'Noto Sans Gujarati', Arial, sans-serif; padding: 22px; color: #1e293b; font-size: 12.5px; }
+                        .header { text-align: center; border-bottom: 2px solid #334155; padding-bottom: 10px; margin-bottom: 12px; }
+                        .meta { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 12px; margin-bottom: 12px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 12px; }
+                        table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+                        th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+                        th { background: #f1f5f9; font-weight: 700; }
                     </style>
                 </head>
                 <body>
-                    <h2 style="margin:0; text-align:center; color:#4f46e5;">પાર્ટી ખાતાવહી & બુકિંગ સ્ટેટમેન્ટ</h2>
-                    <p style="text-align:center; margin:4px 0 16px 0;">સમયગાળો: ${sDate} થી ${eDate}</p>
+                    <div class="header">
+                        <h2 style="margin:0; color:#4f46e5;">પાર્ટી ખાતાવહી & બુકિંગ સ્ટેટમેન્ટ રિપોર્ટ</h2>
+                        <h4 style="margin:4px 0 0 0; color:#4338ca;">${currentFarmName || 'પાર્ટી પ્લોટ'}</h4>
+                    </div>
+                    <div class="meta">
+                        <span>સમયગાળો: <b>${sDate} થી ${eDate}</b></span>
+                        ${search ? `<span>સર્ચ: <b>"${search}"</b></span>` : ''}
+                        <span>કુલ રેકોર્ડ્સ: <b>${currentPartyStatementList.length}</b></span>
+                        <span>પ્રિન્ટ તારીખ: <b>${new Date().toLocaleDateString('gu-IN')}</b></span>
+                    </div>
+
                     <table>
                         <thead>
-                            <tr><th>#</th><th>તારીખ</th><th>ગ્રાહક નામ</th><th>ફાર્મ</th><th style="text-align:right;">કુલ બિલ</th><th style="text-align:right;">જમા</th><th style="text-align:right;">બાકી</th></tr>
+                            <tr>
+                                <th style="width:35px; text-align:center;">#</th>
+                                <th>ઇવેન્ટ તારીખ</th>
+                                <th>પાર્ટીનું નામ & મોબાઈલ</th>
+                                <th>ફાર્મ & શિફ્ટ</th>
+                                <th style="text-align:right;">કુલ પેકેજ (₹)</th>
+                                <th style="text-align:right;">જમા એડવાન્સ (₹)</th>
+                                <th style="text-align:right;">બાકી રકમ (₹)</th>
+                                <th style="text-align:center;">હપ્તા મોડ વિગત</th>
+                            </tr>
                         </thead>
                         <tbody>${rows}</tbody>
+                        <tfoot>
+                            <tr style="background:#fefce8; font-weight:bold; font-size:13px; border-top:2px solid #334155;">
+                                <td colspan="4" style="text-align:right; color:#1e1b4b;">કુલ સરવાળો (Grand Total):</td>
+                                <td style="text-align:right; color:#1e1b4b;">₹${totBill.toLocaleString('en-IN')}</td>
+                                <td style="text-align:right; color:#10b981;">₹${totAdv.toLocaleString('en-IN')}</td>
+                                <td style="text-align:right; color:${totBal > 0 ? '#ef4444' : '#10b981'};">₹${totBal.toLocaleString('en-IN')}</td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
                     </table>
+
+                    <div style="margin-top:40px; display:flex; justify-content:space-between; font-size:12px;">
+                        <div>તૈયાર કરનાર સહી: ____________</div>
+                        <div>CEO / માલિક સહી: ____________</div>
+                    </div>
                 </body>
                 </html>
             `);
             win.document.close();
             win.focus();
-            win.print();
+            setTimeout(() => { win.print(); }, 250);
         }
 
         function sendPartyStatementWhatsApp() {
@@ -5308,7 +5352,7 @@
             </tr>`;
         });
 
-        let win = window.open('', '_blank', 'width=850,height=650');
+        let win = window.open('', '_blank', 'width=850,height=650'); 
         if (!win) { alert("પોપ-અપ Allow કરો!"); return; }
         win.document.write(`
             <html><head><title>બધા કારીગર હાજરી & પગાર રિપોર્ટ</title>
