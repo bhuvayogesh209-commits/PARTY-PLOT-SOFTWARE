@@ -9265,12 +9265,17 @@
         let advanceAmount = currentPaymentsList.reduce((sum, item) => sum + parseFloat(item.amount || 0), 0);
         let balanceAmount = Math.max(0, totalAmount - advanceAmount);
 
-        if (balanceAmount === 0 && totalAmount > 0) {
-            status = "paid";
-        } else if (advanceAmount > 0 && balanceAmount > 0 && status !== "ok") {
-            status = "partial";
-        } else if (status === "available" || !status) {
-            status = "pending";
+          let manualSelectedStatus = document.getElementById("bookingStatus").value;
+        if (manualSelectedStatus && manualSelectedStatus !== "available") {
+            status = manualSelectedStatus;
+        } else {
+            if (balanceAmount === 0 && totalAmount > 0) {
+                status = "paid";
+            } else if (advanceAmount > 0 && balanceAmount > 0) {
+                status = "partial";
+            } else {
+                status = "pending";
+            }
         }
 
         let isMultiDate = document.getElementById("multiDateToggle").checked;
