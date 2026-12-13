@@ -8666,14 +8666,14 @@
         let total = parseFloat(document.getElementById("totalAmount").value) || 0;
         let totalPaid = currentPaymentsList.reduce((sum, item) => sum + parseFloat(item.amount || 0), 0);
         
-        document.getElementById("advanceAmount").value = totalPaid;   
-          let balance = Math.max(0, total - totalPaid);
+        document.getElementById("advanceAmount").value = totalPaid;     
+           let balance = Math.max(0, total - totalPaid);
         document.getElementById("balanceAmount").value = balance;
 
         let statusSelect = document.getElementById("bookingStatus");  
         
-        // 🛠️ સુધારો: જો યુઝરે જાતે 'ok' અથવા 'partial' કે અન્ય સ્ટેટસ સિલેક્ટ કર્યું હોય તો ઓટોમેટિક ઓવરરાઈટ ન થાય
-        if (preserveExistingOk && statusSelect && statusSelect.value) {
+        // 🛠️ જો preserveExistingOk ટ્રુ હોય તો યુઝરે પસંદ કરેલું સ્ટેટસ એમનેમ જ રહેવા દેવું
+        if (preserveExistingOk) {
             return;
         }
 
@@ -8681,13 +8681,9 @@
             if (total > 0 && balance === 0) {
                 statusSelect.value = "paid";
             } else if (total > 0 && totalPaid > 0 && balance > 0) {
-                if (statusSelect.value !== "partial" && statusSelect.value !== "pending") {
-                    statusSelect.value = "partial";
-                }
-            } else if (total > 0 && balance > 0 && statusSelect.value !== "ok") {
-                if (statusSelect.value !== "pending" && statusSelect.value !== "partial") {
-                    statusSelect.value = "pending";
-                }
+                statusSelect.value = "partial";
+            } else if (total > 0 && balance > 0) {
+                statusSelect.value = "pending";
             }
         }
     }
@@ -9041,7 +9037,7 @@
             document.getElementById("cleaningCharge").value = data.cleaningCharge || "";
             if (document.getElementById("otherExtraCharge")) document.getElementById("otherExtraCharge").value = data.otherExtraCharge || "";
             if (document.getElementById("otherExtraChargeNote")) document.getElementById("otherExtraChargeNote").value = data.otherExtraChargeNote || "";
-            document.getElementById("totalAmount").value = data.totalAmount || "";
+            document.getElementById("totalAmount").value = data.totalAmount || "";  
             document.getElementById("bookingStatus").value = data.status || "pending";
 
             currentExtraItemsList = (data.extraItems && Array.isArray(data.extraItems)) ? [...data.extraItems] : [];
@@ -9056,7 +9052,9 @@
 
             renderExtraItemsTable();
             renderPaymentHistory();
-            calculateTotalWithExtraItems();
+            
+            // 🛠️ સુધારો: 'true' મોકલવાથી ડેટાબેઝમાં સેવ કરેલું સાચું સ્ટેટસ (Partial/OK/Pending) ક્યારેય ઓટો-બદલાશે નહીં!
+            calculateBalance(true);
         } else {
             clearBookingFormFields();
         }
