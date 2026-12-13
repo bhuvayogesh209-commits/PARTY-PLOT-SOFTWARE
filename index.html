@@ -8661,31 +8661,15 @@
         calculateBalance(true);
     }
 
-   // ⚖️ ઓટોમેટિક બેલેન્સ અને સ્ટેટસ ગણતરી (યુઝરે પસંદ કરેલ સ્ટેટસ ક્યારેય ઓવરરાઈટ નહીં થાય)
-    function calculateBalance(preserveExistingOk = true) {
+   // ⚖️ ફક્ત બેલેન્સ અને એડવાન્સની ગણતરી (સ્ટેટસ ક્યારેય રકમ મુજબ ઓટોમેટિક નહીં બદલાય)
+    function calculateBalance() {
         let total = parseFloat(document.getElementById("totalAmount").value) || 0;
         let totalPaid = currentPaymentsList.reduce((sum, item) => sum + parseFloat(item.amount || 0), 0);
         
         document.getElementById("advanceAmount").value = totalPaid;     
         let balance = Math.max(0, total - totalPaid);
         document.getElementById("balanceAmount").value = balance;
-
-        let statusSelect = document.getElementById("bookingStatus");  
-        if (!statusSelect) return;
-        
-        // 🛠️ યુઝરે ડ્રોપડાઉનમાંથી જે પણ સ્ટેટસ (ઓકે, અડધું પેમેન્ટ, પૂર્ણ કે બાકી) પસંદ કર્યું હોય તે ક્યારેય બદલાશે નહીં
-        let curVal = statusSelect.value;
-        if (curVal === "ok" || curVal === "partial" || curVal === "paid" || curVal === "pending") {
-            return;
-        }
-
-        if (total > 0 && balance === 0) {
-            statusSelect.value = "paid";
-        } else if (total > 0 && totalPaid > 0 && balance > 0) {
-            statusSelect.value = "partial";
-        } else if (total > 0 && balance > 0) {
-            statusSelect.value = "pending";
-        }
+        // નોંધ: સ્ટેટસ તમે ડ્રોપડાઉનમાંથી જે પસંદ કરશો તે જ રહેશે, રકમ કે એડવાન્સ જોઈને આપોઆપ ક્યારેય નહીં બદલાય
     }
     function onBookingPaymentModeChange() {
         let mode = document.getElementById("newPaymentMode").value;
@@ -9063,13 +9047,15 @@
             renderExtraItemsTable();
             renderPaymentHistory();
             
-            // અહી calculateBalance(true) પાસ કરવાથી સ્ટેટસ ક્યારેય બદલાશે નહીં
-            calculateBalance(true);
+            // 🛠️ સુધારો: અહીં calculateBalance(true) ના બદલે સીધું બેલેન્સ ગણો જેથી ડ્રોપડાઉનનું સેવ કરેલું સ્ટેટસ ક્યારેય ન બદલાય
+            let total = parseFloat(document.getElementById("totalAmount").value) || 0;
+            let totalPaid = currentPaymentsList.reduce((sum, item) => sum + parseFloat(item.amount || 0), 0);
+            document.getElementById("advanceAmount").value = totalPaid;     
+            document.getElementById("balanceAmount").value = Math.max(0, total - totalPaid);
         } else {
             clearBookingFormFields();
         }
     }
-
     function openModal(year, month, day, slot = "morning") {
         if (currentFarmId === "ALL") {
             alert("⚠️ તમે હાલ 'બધા ફાર્મ' મોડમાં છો!\nનવું બુકિંગ ઉમેરવા માટે કૃપા કરીને પહેલા ઉપરથી ચોક્કસ ફાર્મ (જેમ કે સીતારામ વાડી) પસંદ કરો.");
@@ -9282,21 +9268,10 @@
         let advanceAmount = currentPaymentsList.reduce((sum, item) => sum + parseFloat(item.amount || 0), 0);
         let balanceAmount = Math.max(0, totalAmount - advanceAmount);
 
-        // 🛠️ સુધારો: યુઝરે ડ્રોપડાઉનમાંથી જે પણ સ્ટેટસ (ઓકે, અડધું પેમેન્ટ, પૂર્ણ, બાકી) પસંદ કર્યું હોય તે જ કન્ફર્મ સેવ થશે
+        // 🛠️ સુધારો: રકમ કે એડવાન્સ ગમે તેટલા હોય, તમે ડ્રોપડાઉનમાંથી જે સ્ટેટસ (ઓકે, અડધું પેમેન્ટ, પૂર્ણ કે બાકી) પસંદ કરશો તે જ ૧૦૦% સેવ થશે
         let statusSelectEl = document.getElementById("bookingStatus");
-        let manualSelectedStatus = statusSelectEl ? statusSelectEl.value : "";
-        if (manualSelectedStatus && manualSelectedStatus !== "available") {
-            status = manualSelectedStatus;
-        } else if (status && status !== "available") {
-            // અગાઉનું નક્કી કરેલું સ્ટેટસ જળવાઈ રહેશે
-        } else {
-            if (balanceAmount === 0 && totalAmount > 0) {
-                status = "paid";
-            } else if (advanceAmount > 0 && balanceAmount > 0) {
-                status = "partial";
-            } else {
-                status = "pending";
-            }
+        if (statusSelectEl && statusSelectEl.value && statusSelectEl.value !== "available") {
+            status = statusSelectEl.value;
         }
 
         let isMultiDate = document.getElementById("multiDateToggle").checked;
