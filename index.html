@@ -3766,16 +3766,40 @@
             color: #7fa7d6;
             white-space: nowrap;
             text-transform: uppercase;
+        }  
+        #shaktiprimeFooter {
+            width: 100%;
+            max-width: 100%;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+        #shaktiprimeFooter .sp-brand-box {
+            max-width: 100%;
+            flex-shrink: 0;
         }
         #shaktiprimeFooter .sp-info {
             font-size: 11.5px;
-            line-height: 1.6;
+            line-height: 1.65;
             text-align: right;
+            flex: 1 1 320px;
+            min-width: 0;
+            max-width: 100%;
+            overflow-wrap: break-word;
+            word-wrap: break-word;
+        }
+        #shaktiprimeFooter .sp-info-line {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+            align-items: center;
+            gap: 4px 8px;
+            max-width: 100%;
         }
         #shaktiprimeFooter .sp-info a {
             color: #93c5fd;
             text-decoration: none;
             font-weight: 700;
+            word-break: break-word;
         }
         #shaktiprimeFooter .sp-info a:hover {
             text-decoration: underline;
@@ -3788,20 +3812,57 @@
             border-radius: 10px;
             font-size: 10.5px;
             font-weight: 700;
-            margin-left: 6px;
+            white-space: nowrap;
+        }
+        @media (max-width: 1024px) {
+            #shaktiprimeFooter {
+                justify-content: center;
+                padding: 12px 14px;
+            }
+            #shaktiprimeFooter .sp-info {
+                flex: 1 1 100%;
+                width: 100%;
+                text-align: center;
+            }
+            #shaktiprimeFooter .sp-info-line {
+                justify-content: center;
+            }
         }
         @media (max-width: 768px) {
             #shaktiprimeFooter {
                 flex-direction: column;
                 text-align: center;
-                padding: 12px;
+                padding: 12px 10px;
+                gap: 10px;
+            }
+            #shaktiprimeFooter .sp-shakti,
+            #shaktiprimeFooter .sp-prime {
+                font-size: 20px;
             }
             #shaktiprimeFooter .sp-gold-line {
-                width: 34px;
+                width: 26px;
+            }
+            #shaktiprimeFooter .sp-global {
+                font-size: 6.8px;
+                letter-spacing: 1.5px;
             }
             #shaktiprimeFooter .sp-info {
                 text-align: center;
                 font-size: 11px;
+                width: 100%;
+            }
+            #shaktiprimeFooter .sp-info-line {
+                justify-content: center;
+                gap: 3px 6px;
+            }
+            #shaktiprimeFooter .sp-sep {
+                display: none;
+            }
+            #shaktiprimeFooter .sp-contact-block,
+            #shaktiprimeFooter .sp-email-block {
+                display: block;
+                width: 100%;
+                text-align: center;
             }
         }
         @media print {
@@ -3810,7 +3871,7 @@
     </style>
 
     <footer id="shaktiprimeFooter">
-        <!-- 🏢 ShaktiPrime Global Technologies (ફોટા જેવો જ નાની સાઈઝનો અસલ લોગો) -->
+        <!-- 🏢 ShaktiPrime Global Technologies -->
         <div class="sp-brand-box">
             <div class="sp-wordmark">
                 <span class="sp-shakti">Shakti</span><span class="sp-prime">Prime</span><span class="sp-reg">®</span>
@@ -3824,16 +3885,20 @@
 
         <!-- ℹ️ About, Version, Contact & Email -->
         <div class="sp-info">
-            <div>
-                <b style="color:#f8fafc;">About:</b> બુકિંગ, પેમેન્ટ, વર્કર પગાર & એકાઉન્ટિંગ સોફ્ટવેર
+            <div class="sp-info-line">
+                <span><b style="color:#f8fafc;">About:</b> બુકિંગ, પેમેન્ટ, વર્કર પગાર &amp; એકાઉન્ટિંગ સોફ્ટવેર</span>
                 <span class="sp-ver-badge">Version: v2.01 (CEO Edition)</span>
             </div>
-            <div>
-                <b style="color:#fbbf24;">Contact:</b>
-                <a href="tel:9979227523">9979227523</a> / <a href="tel:8460242425">8460 24 24 25</a>
-                &nbsp;|&nbsp;
-                <b style="color:#fbbf24;">Email:</b>
-                <a href="mailto:info.shaktiprime@gmail.com">info.shaktiprime@gmail.com</a>
+            <div class="sp-info-line">
+                <span class="sp-contact-block">
+                    <b style="color:#fbbf24;">Contact:</b>
+                    <a href="tel:9979227523">9979227523</a> / <a href="tel:8460242425">8460 24 24 25</a>
+                </span>
+                <span class="sp-sep">&nbsp;|&nbsp;</span>
+                <span class="sp-email-block">
+                    <b style="color:#fbbf24;">Email:</b>
+                    <a href="mailto:info.shaktiprime@gmail.com">info.shaktiprime@gmail.com</a>
+                </span>
             </div>
         </div>
     </footer>
@@ -15432,10 +15497,14 @@
         }
     }
 
-    function scheduleFolderWrite(pkg) {
+     function scheduleFolderWrite(pkg) {
         if (!window.isMainYogeshAdmin() || !window.__yogeshDirHandle) return;
         if (folderWriteTimer) clearTimeout(folderWriteTimer);
-        folderWriteTimer = setTimeout(() => { writePkgToYogeshFolder(pkg); }, 450);
+        if (!window.__realNavigatorOnLine()) {
+            writePkgToYogeshFolder(pkg); // ઇન્ટરનેટ જાય ત્યારે તરત જ (0ms) ફોલ્ડરમાં સેવ
+            return;
+        }
+        folderWriteTimer = setTimeout(() => { writePkgToYogeshFolder(pkg); }, 200); // ઓનલાઇન વખતે ~0.20 સેકન્ડમાં સેવ
     }
 
     window.openYogeshFolderSetupModal = async function() {
@@ -15447,6 +15516,23 @@
     window.closeYogeshFolderSetupModal = function() {
         let modal = document.getElementById("yogeshFolderPromptModal");
         if (modal) modal.style.display = "none";
+    };
+
+    window.__readYogeshFolderBackup = async function(requestPermIfPrompt) {
+        if (!window.isMainYogeshAdmin || !window.isMainYogeshAdmin() || !window.__yogeshDirHandle) return null;
+        try {
+            let perm = await window.__yogeshDirHandle.queryPermission({ mode: "readwrite" });
+            if (perm !== "granted" && requestPermIfPrompt) {
+                perm = await window.__yogeshDirHandle.requestPermission({ mode: "readwrite" });
+            }
+            if (perm !== "granted") return null;
+            let fh = await window.__yogeshDirHandle.getFileHandle(FOLDER_FILE_NAME);
+            let file = await fh.getFile();
+            let text = await file.text();
+            return JSON.parse(text);
+        } catch(e) {
+            return null;
+        }
     };
 
     window.selectYogeshBackupFolder = async function() {
@@ -15462,9 +15548,18 @@
                     let req = await window.__yogeshDirHandle.requestPermission({ mode: "readwrite" });
                     if (req === "granted") {
                         await refreshYogeshFolderButtonUI();
-                        let pkg = generateMasterBackupPackage();
-                        await writePkgToYogeshFolder(pkg);
-                        alert(`✅ ફોલ્ડર "${window.__yogeshDirHandle.name}" કનેક્ટ થઈ ગયું છે અને તાજો ડેટા સેવ થઈ ગયો છે!`);
+                        let folderPkg = await window.__readYogeshFolderBackup(false);
+                        let hasLocalBookings = typeof cachedAllFarmBookings !== "undefined" && Object.keys(cachedAllFarmBookings || {}).length > 0;
+                        if (folderPkg && (!window.__realNavigatorOnLine() || !hasLocalBookings)) {
+                            applyMasterPackageToMemory(folderPkg);
+                            window.__rawLocalStorage.set("system_master_auto_backup", JSON.stringify(folderPkg));
+                            await idbSet("latestMasterBackup", folderPkg);
+                            alert(`✅ ફોલ્ડર "${window.__yogeshDirHandle.name}" કનેક્ટ થઈ ગયું છે અને તમામ A-to-Z ડેટા લોડ થઈ ગયો છે!`);
+                        } else {
+                            let pkg = generateMasterBackupPackage();
+                            await writePkgToYogeshFolder(pkg);
+                            alert(`✅ ફોલ્ડર "${window.__yogeshDirHandle.name}" કનેક્ટ થઈ ગયું છે અને તાજો ડેટા સેવ થઈ ગયો છે!`);
+                        }
                         closeYogeshFolderSetupModal();
                         return;
                     }
@@ -15476,9 +15571,18 @@
             await idbSet("backupFolderHandle", handle);
             await refreshYogeshFolderButtonUI();
 
-            let pkg = generateMasterBackupPackage();
-            await writePkgToYogeshFolder(pkg);
-            alert(`✅ ફોલ્ડર "${handle.name}" સફળતાપૂર્વક સેટ થઈ ગયું છે!\nહવે બધો જ A-to-Z ડેટા LocalStorage અને આ ફોલ્ડરમાં ઓટોમેટિક સેવ થતો રહેશે.`);
+            let folderPkg = await window.__readYogeshFolderBackup(false);
+            let hasLocalBookings = typeof cachedAllFarmBookings !== "undefined" && Object.keys(cachedAllFarmBookings || {}).length > 0;
+            if (folderPkg && (!window.__realNavigatorOnLine() || !hasLocalBookings)) {
+                applyMasterPackageToMemory(folderPkg);
+                window.__rawLocalStorage.set("system_master_auto_backup", JSON.stringify(folderPkg));
+                await idbSet("latestMasterBackup", folderPkg);
+                alert(`✅ ફોલ્ડર "${handle.name}" કનેક્ટ થયું અને તેમાંથી તમામ A-to-Z ડેટા લોડ થઈ ગયો છે!`);
+            } else {
+                let pkg = generateMasterBackupPackage();
+                await writePkgToYogeshFolder(pkg);
+                alert(`✅ ફોલ્ડર "${handle.name}" સફળતાપૂર્વક સેટ થઈ ગયું છે!\nહવે બધો જ A-to-Z ડેટા LocalStorage અને આ ફોલ્ડરમાં ઓટોમેટિક સેવ થતો રહેશે.`);
+            }
             closeYogeshFolderSetupModal();
         } catch(err) {
             if (err && err.name !== "AbortError") {
@@ -15490,12 +15594,11 @@
     window.loadDataFromYogeshFolder = async function() {
         if (!window.isMainYogeshAdmin() || !window.__yogeshDirHandle) return;
         try {
-            let perm = await window.__yogeshDirHandle.requestPermission({ mode: "readwrite" });
-            if (perm !== "granted") return;
-            let fh = await window.__yogeshDirHandle.getFileHandle(FOLDER_FILE_NAME);
-            let file = await fh.getFile();
-            let text = await file.text();
-            let pkg = JSON.parse(text);
+            let pkg = await window.__readYogeshFolderBackup(true);
+            if (!pkg) {
+                alert("❌ ફોલ્ડરમાં ફાઈલ મળી નથી અથવા પરવાનગી આપેલ નથી!");
+                return;
+            }
             applyMasterPackageToMemory(pkg);
             window.__rawLocalStorage.set("system_master_auto_backup", JSON.stringify(pkg));
             await idbSet("latestMasterBackup", pkg);
@@ -15516,6 +15619,21 @@
             window.__yogeshDirHandle = savedHandle;
         }
         await refreshYogeshFolderButtonUI();
+
+        // ઑફલાઇન હોય ત્યારે પસંદ કરેલ ફોલ્ડરમાંથી પણ તાજો A-to-Z ડેટા તરત લોડ કરવો
+        if (window.__yogeshDirHandle && !window.__realNavigatorOnLine()) {
+            let folderPkg = await window.__readYogeshFolderBackup(false);
+            if (folderPkg) {
+                let localRaw = window.__rawLocalStorage.get("system_master_auto_backup");
+                let localTs = 0;
+                try { if (localRaw) localTs = JSON.parse(localRaw).backupTimestamp || 0; } catch(e) {}
+                if (!localRaw || (folderPkg.backupTimestamp || 0) >= localTs) {
+                    applyMasterPackageToMemory(folderPkg);
+                    window.__rawLocalStorage.set("system_master_auto_backup", JSON.stringify(folderPkg));
+                    await idbSet("latestMasterBackup", folderPkg);
+                }
+            }
+        }
 
         if (!savedHandle && !window.__yogeshFolderPromptShown && typeof window.showDirectoryPicker === "function") {
             window.__yogeshFolderPromptShown = true;
@@ -15694,12 +15812,8 @@
         if (!window.isMainYogeshAdmin || !window.isMainYogeshAdmin()) return;
         if (backupDebounceTimer) clearTimeout(backupDebounceTimer);
         backupDebounceTimer = setTimeout(() => {
-            if (typeof window.requestIdleCallback === "function") {
-                window.requestIdleCallback(runYogeshMasterSave, { timeout: 1200 });
-            } else {
-                runYogeshMasterSave();
-            }
-        }, delayMs || 400);
+            runYogeshMasterSave();
+        }, Math.min(delayMs || 200, 200));
     }
 
     window.autoBackupAllData = function() {
@@ -15745,7 +15859,53 @@
         } catch(e) {}
     });
 
-    // ૯. ઓફલાઇન હોય ત્યારે A-to-Z બધો ડેટા LocalStorage / IndexedDB માંથી મેમરી અને UI માં લોડ કરવો
+    function fillCloudBookingsAndWorkersFromCache() {
+        if ((!cachedAllFarmBookings || Object.keys(cachedAllFarmBookings).length === 0) && window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
+            try {
+                let raw = window.__rawLocalStorage.get("system_master_auto_backup");
+                if (raw) {
+                    let p = JSON.parse(raw);
+                    if (p && p.allFarmBookings) cachedAllFarmBookings = p.allFarmBookings;
+                    if (p && p.allFarmWorkers) cachedAllFarmWorkers = p.allFarmWorkers;
+                }
+            } catch(e) {}
+        }
+
+        if (currentFarmId === "ALL") {
+            let mergedB = {};
+            for (let fId in (cachedAllFarmBookings || {})) {
+                let fb = cachedAllFarmBookings[fId] || {};
+                for (let bKey in fb) {
+                    if (fb[bKey] && fb[bKey].customerName && fb[bKey].status !== "available") {
+                        mergedB[bKey] = fb[bKey];
+                    }
+                }
+            }
+            cloudBookings = mergedB;
+
+            let mergedW = {};
+            for (let fId in (cachedAllFarmWorkers || {})) {
+                Object.assign(mergedW, cachedAllFarmWorkers[fId] || {});
+            }
+            cloudWorkers = mergedW;
+        } else if (currentFarmId) {
+            let cleanB = {};
+            for (let fId in (cachedAllFarmBookings || {})) {
+                let fb = cachedAllFarmBookings[fId] || {};
+                for (let bKey in fb) {
+                    if (isBookingForFarm(fb[bKey], currentFarmId, currentFarmName) || fId === currentFarmId) {
+                        if (fb[bKey] && fb[bKey].customerName && fb[bKey].status !== "available") {
+                            cleanB[bKey] = fb[bKey];
+                        }
+                    }
+                }
+            }
+            cloudBookings = cleanB;
+            cloudWorkers = (cachedAllFarmWorkers && cachedAllFarmWorkers[currentFarmId]) ? cachedAllFarmWorkers[currentFarmId] : {};
+        }
+    }
+
+    // ૯. ઓફલાઇન હોય ત્યારે A-to-Z બધો ડેટા LocalStorage / IndexedDB / Selected Folder માંથી મેમરી અને UI માં લોડ કરવો
     function applyMasterPackageToMemory(pkg) {
         if (!pkg || typeof pkg !== "object") return;
 
@@ -15759,12 +15919,25 @@
         if (pkg.staffPermissions) {
             staffListObj = pkg.staffPermissions;
         }
-        if (pkg.allFarmBookings) {
-            cachedAllFarmBookings = pkg.allFarmBookings;
+
+        let bMap = pkg.allFarmBookings || {};
+        if (pkg.bookings && Object.keys(bMap).length === 0) {
+            let singleF = pkg.farmId || pkg.currentFarmId || "farm_1";
+            bMap[singleF] = pkg.bookings;
         }
-        if (pkg.allFarmWorkers) {
-            cachedAllFarmWorkers = pkg.allFarmWorkers;
+        if (Object.keys(bMap).length > 0) {
+            cachedAllFarmBookings = bMap;
         }
+
+        let wMap = pkg.allFarmWorkers || {};
+        if (pkg.workers && Object.keys(wMap).length === 0) {
+            let singleF = pkg.farmId || pkg.currentFarmId || "farm_1";
+            wMap[singleF] = pkg.workers;
+        }
+        if (Object.keys(wMap).length > 0) {
+            cachedAllFarmWorkers = wMap;
+        }
+
         if (pkg.companyExpenses) cloudExpenses = pkg.companyExpenses;
         if (pkg.companyCapital) cloudCapital = pkg.companyCapital;
         if (pkg.dailyRojmel) cloudRojmel = pkg.dailyRojmel;
@@ -15782,34 +15955,27 @@
         if (pkg.adminTallyEntries) cloudTallyEntries = pkg.adminTallyEntries;
         if (pkg.adminTallyConfig) cloudTallyConfig = pkg.adminTallyConfig;
 
+        let ySel = document.getElementById("yearSelect");
+        if (ySel && ySel.options.length === 0 && typeof populateYears === "function") {
+            populateYears();
+            if (typeof goToToday === "function") goToToday();
+        }
+
         if (pkg.farms && Object.keys(pkg.farms).length > 0) {
             localStorage.setItem("cached_farms", JSON.stringify(pkg.farms));
+            if (!currentFarmId && pkg.currentFarmId && (pkg.currentFarmId === "ALL" || pkg.farms[pkg.currentFarmId])) {
+                currentFarmId = pkg.currentFarmId;
+                window.currentFarmId = currentFarmId;
+            }
             if (typeof populateFarmDropdownUI === "function") {
                 populateFarmDropdownUI(pkg.farms);
             }
+        } else if (!currentFarmId && pkg.currentFarmId) {
+            currentFarmId = pkg.currentFarmId;
+            window.currentFarmId = currentFarmId;
         }
 
-        // હાલના ફાર્મનો ડેટા સેટ કરવો
-        if (currentFarmId === "ALL") {
-            let mergedB = {};
-            for (let fId in cachedAllFarmBookings) Object.assign(mergedB, cachedAllFarmBookings[fId] || {});
-            cloudBookings = mergedB;
-            let mergedW = {};
-            for (let fId in cachedAllFarmWorkers) Object.assign(mergedW, cachedAllFarmWorkers[fId] || {});
-            cloudWorkers = mergedW;
-        } else if (currentFarmId) {
-            let cleanB = {};
-            for (let fId in cachedAllFarmBookings) {
-                let fb = cachedAllFarmBookings[fId] || {};
-                for (let bKey in fb) {
-                    if (isBookingForFarm(fb[bKey], currentFarmId, currentFarmName)) {
-                        cleanB[bKey] = fb[bKey];
-                    }
-                }
-            }
-            cloudBookings = cleanB;
-            cloudWorkers = cachedAllFarmWorkers[currentFarmId] || {};
-        }
+        fillCloudBookingsAndWorkersFromCache();
 
         if (typeof updateExpenseCategoryDropdowns === "function") updateExpenseCategoryDropdowns();
         if (typeof populateExpenseFarmDropdowns === "function") populateExpenseFarmDropdowns();
@@ -15830,49 +15996,63 @@
     async function hydrateYogeshOfflineData() {
         if (!window.isMainYogeshAdmin || !window.isMainYogeshAdmin()) return;
         try {
+            let bestPkg = null;
+            let bestTs = -1;
+
             let raw = window.__rawLocalStorage.get("system_master_auto_backup");
-            let pkg = raw ? JSON.parse(raw) : null;
-            if (!pkg) {
-                pkg = await idbGet("latestMasterBackup");
+            if (raw) {
+                try {
+                    let lsPkg = JSON.parse(raw);
+                    if (lsPkg && typeof lsPkg === "object") {
+                        bestPkg = lsPkg;
+                        bestTs = lsPkg.backupTimestamp || 0;
+                    }
+                } catch(e) {}
             }
-            if (pkg) {
-                applyMasterPackageToMemory(pkg);
+
+            if (bestPkg) {
+                applyMasterPackageToMemory(bestPkg);
+            }
+
+            let idbPkg = await idbGet("latestMasterBackup");
+            if (idbPkg && typeof idbPkg === "object") {
+                let idbTs = idbPkg.backupTimestamp || 0;
+                if (!bestPkg || idbTs > bestTs) {
+                    bestPkg = idbPkg;
+                    bestTs = idbTs;
+                    applyMasterPackageToMemory(bestPkg);
+                    try { window.__rawLocalStorage.set("system_master_auto_backup", JSON.stringify(bestPkg)); } catch(e) {}
+                }
+            }
+
+            if (typeof window.__readYogeshFolderBackup === "function") {
+                let folderPkg = await window.__readYogeshFolderBackup(false);
+                if (folderPkg && typeof folderPkg === "object") {
+                    let fTs = folderPkg.backupTimestamp || 0;
+                    if (!bestPkg || fTs > bestTs) {
+                        bestPkg = folderPkg;
+                        bestTs = fTs;
+                        applyMasterPackageToMemory(bestPkg);
+                        try { window.__rawLocalStorage.set("system_master_auto_backup", JSON.stringify(bestPkg)); } catch(e) {}
+                        await idbSet("latestMasterBackup", bestPkg);
+                    }
+                }
             }
         } catch(e) { console.error("Offline Hydration Error:", e); }
     }
 
-    // ૧૦. ઓફલાઇનમાં ફાર્મ બદલતી વખતે પણ કેલેન્ડર અને વર્કર દેખાય
+    // ૧૦. ઓફલાઇનમાં ફાર્મ બદલતી વખતે પણ કેલેન્ડર અને વર્કર દેખાય (cloudBookings ખાલી ન થાય)
     if (typeof window.listenToFarmBookings === "function") {
         const origListenFarmBookings = window.listenToFarmBookings;
         window.listenToFarmBookings = function() {
             origListenFarmBookings.apply(this, arguments);
-            if (window.isMainYogeshAdmin() && !window.__realNavigatorOnLine()) {
-                if (currentFarmId === "ALL") {
-                    let allMerged = {};
-                    for (let fId in cachedAllFarmBookings) {
-                        let fb = cachedAllFarmBookings[fId] || {};
-                        for (let bKey in fb) {
-                            if (fb[bKey] && fb[bKey].customerName && fb[bKey].status !== "available") {
-                                allMerged[bKey] = fb[bKey];
-                            }
-                        }
-                    }
-                    cloudBookings = allMerged;
-                } else {
-                    let cleanB = {};
-                    for (let fId in cachedAllFarmBookings) {
-                        let fb = cachedAllFarmBookings[fId] || {};
-                        for (let bKey in fb) {
-                            if (isBookingForFarm(fb[bKey], currentFarmId, currentFarmName)) {
-                                cleanB[bKey] = fb[bKey];
-                            }
-                        }
-                    }
-                    cloudBookings = cleanB;
+            if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
+                if (!window.__realNavigatorOnLine() || window.__fbIsConnected === false || Object.keys(cloudBookings || {}).length === 0) {
+                    fillCloudBookingsAndWorkersFromCache();
+                    if (typeof generateCalendar === "function") generateCalendar();
+                    if (typeof filterData === "function") filterData();
+                    if (typeof updateAccountsOverviewSummary === "function") updateAccountsOverviewSummary();
                 }
-                if (typeof generateCalendar === "function") generateCalendar();
-                if (typeof filterData === "function") filterData();
-                if (typeof updateAccountsOverviewSummary === "function") updateAccountsOverviewSummary();
             }
         };
     }
@@ -15881,14 +16061,8 @@
         const origListenFarmWorkers = window.listenToFarmWorkers;
         window.listenToFarmWorkers = function() {
             origListenFarmWorkers.apply(this, arguments);
-            if (window.isMainYogeshAdmin() && !window.__realNavigatorOnLine()) {
-                if (currentFarmId === "ALL") {
-                    let mergedW = {};
-                    for (let fId in cachedAllFarmWorkers) Object.assign(mergedW, cachedAllFarmWorkers[fId] || {});
-                    cloudWorkers = mergedW;
-                } else {
-                    cloudWorkers = cachedAllFarmWorkers[currentFarmId] || {};
-                }
+            if (window.isMainYogeshAdmin && window.isMainYogeshAdmin() && (!window.__realNavigatorOnLine() || Object.keys(cloudWorkers || {}).length === 0)) {
+                fillCloudBookingsAndWorkersFromCache();
                 if (typeof renderWorkersTable === "function") renderWorkersTable();
             }
         };
@@ -15898,14 +16072,21 @@
     if (typeof window.setupUserView === "function") {
         const origSetupUserView = window.setupUserView;
         window.setupUserView = function() {
-            origSetupUserView.apply(this, arguments);
-            if (window.isMainYogeshAdmin()) {
-                hydrateYogeshOfflineData();
-                initYogeshFolderSystem();
-                updatePendingSyncBadge();
-                if (window.__realNavigatorOnLine()) {
-                    flushYogeshOfflineQueue();
-                }
+            origSetupUserView.apply(this, arguments);   
+             if (window.isMainYogeshAdmin()) {
+                (async function() {
+                    await initYogeshFolderSystem();
+                    let hasLiveBookings = typeof cachedAllFarmBookings !== "undefined" && Object.keys(cachedAllFarmBookings || {}).length > 0;
+                    if (!window.__realNavigatorOnLine() || !hasLiveBookings) {
+                        await hydrateYogeshOfflineData();
+                    } else {
+                        scheduleYogeshAutoBackup(800);
+                    }
+                    updatePendingSyncBadge();
+                    if (window.__realNavigatorOnLine()) {
+                        flushYogeshOfflineQueue();
+                    }
+                })();
             } else {
                 if (window.clearNonMainAdminLocalCache) window.clearNonMainAdminLocalCache();
                 refreshYogeshFolderButtonUI();
@@ -15936,12 +16117,12 @@
     });
 
     // જો પહેલેથી જ ઓટો-લોગિન થયેલ હોય (page refresh) તો તરત જ ઓફલાઇન ડેટા અને ફોલ્ડર લોડ કરી લેવું
-    setTimeout(() => {
+    setTimeout(async () => {
         if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
-            if (!window.__realNavigatorOnLine()) {
-                hydrateYogeshOfflineData();
+            await initYogeshFolderSystem();
+            if (!window.__realNavigatorOnLine() || Object.keys(cachedAllFarmBookings || {}).length === 0) {
+                await hydrateYogeshOfflineData();
             }
-            initYogeshFolderSystem();
             updatePendingSyncBadge();
         }
         window.updateNetworkStatus();
