@@ -8596,7 +8596,7 @@
         yearSelect.innerHTML = "";
         if (filterYear) filterYear.innerHTML = `<option value="">બધા વર્ષ</option>`;
 
-        for (let y = currentYear - 2; y <= currentYear + 8; y++) {
+        for (let y = currentYear - 2; y <= Math.max(2099, currentYear + 10); y++) {
             let opt1 = document.createElement("option");
             opt1.value = y;
             opt1.innerText = y;
@@ -16243,37 +16243,125 @@
         };
     }
 
-    // ૧૨. Firebase .info/connected પર ઓનલાઇન થતા જ ઓટો-સિંક ચલાવવું
+     // 👑 ૧. એડમિન યોગેશ નામ ચેક (ગુજરાતી 'યોગેશ' અને અંગ્રેજી 'yogesh' બંને માન્ય)
+    window.isMainYogeshAdmin = function() {
+        try {
+            let r = (typeof currentUserRole !== "undefined" && currentUserRole) ? currentUserRole : (window.__rawLocalStorage ? window.__rawLocalStorage.get("persistentLoggedUserRole") : localStorage.getItem("persistentLoggedUserRole"));
+            let n = (typeof window.currentOperatorName !== "undefined" && window.currentOperatorName) ? window.currentOperatorName : (window.__rawLocalStorage ? window.__rawLocalStorage.get("persistentLoggedUserName") : localStorage.getItem("persistentLoggedUserName"));
+            if (r !== "admin" || !n) return false;
+            let str = String(n).trim().toLowerCase();
+            let mainName = String(window.getMainAdminName ? window.getMainAdminName() : "yogesh").trim().toLowerCase();
+            return str === mainName || str === "yogesh" || str === "યોગેશ" || str === "yogeshbhai";
+        } catch(e) { return false; }
+    };
+
+    // 🔄 ૨. ઑફલાઇન થતાં જ તમામ A to Z ડેટા LocalStorage માંથી લોડ કરી લોકલ મોડ સક્રિય કરવો
+    function activateYogeshOfflineLocalMode() {
+        if (!window.isMainYogeshAdmin || !window.isMainYogeshAdmin()) return;
+
+        // LocalStorage માંથી તાજો A-to-Z બેકઅપ ડેટા પાછો લાવો
+        let rawBackup = (window.__rawLocalStorage ? window.__rawLocalStorage.get("system_master_auto_backup") : localStorage.getItem("system_master_auto_backup"));
+        if (rawBackup) {
+            try {
+                let pkg = JSON.parse(rawBackup);
+                if (pkg && typeof pkg === "object") {
+                    applyMasterPackageToMemory(pkg);
+                }
+            } catch(e) { console.error("Offline restore error:", e); }
+        }
+
+        // મેમરીમાં બુકિંગ્સ અને વર્કર્સ રિસ્ટોર કરો
+        fillCloudBookingsAndWorkersFromCache();
+
+        // તમામ કેલેન્ડર, ટેબલ અને એકાઉન્ટ્સ તરત રી-રેન્ડર કરો
+        if (typeof generateCalendar === "function") generateCalendar();
+        if (typeof filterData === "function") filterData();
+        if (typeof renderWorkersTable === "function") renderWorkersTable();
+        if (typeof renderExpensesTable === "function") renderExpensesTable();
+        if (typeof renderCapitalTable === "function") renderCapitalTable();
+        if (typeof renderRojmelData === "function") renderRojmelData();
+        if (typeof renderVendorsTable === "function") renderVendorsTable();
+        if (typeof renderInventoryTable === "function") renderInventoryTable();
+        if (typeof renderOutwardInventoryTable === "function") renderOutwardInventoryTable();
+        if (typeof updateOutwardLiveBadge === "function") updateOutwardLiveBadge();
+        if (typeof updateAccountsOverviewSummary === "function") updateAccountsOverviewSummary();
+    }
+
+    // 🟢 🔴 ૩. ઓનલાઇન / ઑફલાઇન સ્ટેટસ બેજ અપડેટ (લાલ રંગ સાથે લોકલ મોડ)
+    window.updateNetworkStatus = function() {
+        let badge = document.getElementById("networkStatusBadge");
+        let outwardBadge = document.getElementById("outwardRealtimeStatus");
+        let realOn = (typeof window.__realNavigatorOnLine === "function") ? window.__realNavigatorOnLine() : navigator.onLine;
+
+        if (badge) {
+            if (realOn) {
+                badge.innerText = "🟢 ઓનલાઇન";
+                badge.style.background = "#dcfce7";
+                badge.style.color = "#15803d";
+                badge.style.borderColor = "#86efac";
+            } else if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
+                badge.innerText = "🔴 ઑફલાઇન (લોકલ મોડ ચાલુ)";
+                badge.style.background = "#fee2e2";
+                badge.style.color = "#b91c1c";
+                badge.style.borderColor = "#ef4444";
+            } else {
+                badge.innerText = "🔴 ઑફલાઇન (ઇન્ટરનેટ ચાલુ કરો)";
+                badge.style.background = "#fee2e2";
+                badge.style.color = "#b91c1c";
+                badge.style.borderColor = "#fca5a5";
+            }
+        }
+        if (outwardBadge) {
+            outwardBadge.innerText = realOn ? "🟢 લાઈવ સિંક ચાલુ (Admin & ૨૦ યુઝર્સ)" : (window.isMainYogeshAdmin && window.isMainYogeshAdmin() ? "🟡 લોકલ મોડ સક્રિય" : "🔴 ઑફલાઇન");
+            outwardBadge.style.background = realOn ? "#dcfce7" : "#fee2e2";
+            outwardBadge.style.color = realOn ? "#15803d" : "#b91c1c";
+        }
+
+        updatePendingSyncBadge();
+        if (realOn && window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
+            flushYogeshOfflineQueue();
+        }
+    };
+
+    // 🌐 ૪. Firebase કનેક્શન લિસનર (ઑફલાઇન થતાં જ લોકલ મોડ & ઓનલાઇન થતાં જ ઓટો-સિંક)
     firebase.database().ref(".info/connected").on("value", function(snap) {
-        if (snap.val() === true && window.isMainYogeshAdmin()) {
+        let isOnline = (snap.val() === true);
+        if (isOnline && window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
+            flushYogeshOfflineQueue();
+        } else if (!isOnline && window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
+            activateYogeshOfflineLocalMode();
+        }
+        window.updateNetworkStatus();
+    });
+
+    // 📶 ૫. બ્રાઉઝર ઓનલાઇન ઇવેન્ટ (નેટ પાછું આવતાં Firebase માં ઓટોમેટિક સિંક)
+    window.addEventListener("online", () => {
+        if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
             flushYogeshOfflineQueue();
         }
         window.updateNetworkStatus();
     });
 
-    window.addEventListener("online", () => {
-        if (window.isMainYogeshAdmin()) flushYogeshOfflineQueue();
-        window.updateNetworkStatus();
-    });
-
+    // 📴 ૬. બ્રાઉઝર ઑફલાઇન ઇવેન્ટ (નેટ જતાં જ ડેટા સુરક્ષિત કરી લોકલ મોડ શરૂ કરવો)
     window.addEventListener("offline", () => {
         if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
-            runYogeshMasterSave();
+            activateYogeshOfflineLocalMode();
         }
         window.updateNetworkStatus();
     });
 
-    // જો પહેલેથી જ ઓટો-લોગિન થયેલ હોય (page refresh) તો તરત જ ઓફલાઇન ડેટા અને ફોલ્ડર લોડ કરી લેવું
+    // ⏳ ૭. પેજ લોડ વખતે તાત્કાલિક લોકલ ડેટા સેટ કરવો
     setTimeout(async () => {
         if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
             await initYogeshFolderSystem();
-            if (!window.__realNavigatorOnLine() || Object.keys(cachedAllFarmBookings || {}).length === 0) {
-                await hydrateYogeshOfflineData();
+            let realOn = (typeof window.__realNavigatorOnLine === "function") ? window.__realNavigatorOnLine() : navigator.onLine;
+            if (!realOn || Object.keys(cachedAllFarmBookings || {}).length === 0) {
+                activateYogeshOfflineLocalMode();
             }
             updatePendingSyncBadge();
         }
         window.updateNetworkStatus();
-    }, 350);
+    }, 250);
 })();
 </script>
 <!-- 👥 મેઇન એડમિન (yogesh) માટે: લાઈવ ઓનલાઇન / ઓફલાઇન & મલ્ટિ-ડિવાઇસ યુઝર્સ Modal -->
@@ -17039,8 +17127,46 @@
 (function() {
     window.__allowRenderModal = {};
     let accountsSummaryTimer = null;
+   // 🛡️ ૧. યોગેશ માટે ઑફલાઇન ક્યારેય બ્લોક ન થાય તેવો ફૂલ-પ્રૂફ માસ્ટર ચેક
+    window.isOfflineBlocked = function() {
+        if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
+            return false; // મેઇન એડમિન યોગેશ માટે ઑફલાઇનમાં ક્યારેય રોકશે નહીં!
+        }
+        let real = (typeof window.__realNavigatorOnLine === "function") ? window.__realNavigatorOnLine() : navigator.onLine;
+        return !real; // સામાન્ય સ્ટાફ માટે જ નેટ ન હોય તો રોકશે
+    };
 
-    // ⚡ નોન-બ્લોકિંગ ફાસ્ટ ટોસ્ટ મેસેજ (alert() થી સ્ક્રીન અટકતી અટકાવશે)
+    // 🗑️ ૨. કાયમી ડીલીટ હેલ્પર: LocalStorage માંથી પણ તરત જ ડેટા સાફ કરશે જેથી ફરી ક્યારેય પાછો ન આવે
+    window.purgeDeletedItemFromLocalStorageBackup = function(categoryKey, itemId) {
+        if (!window.isMainYogeshAdmin || !window.isMainYogeshAdmin()) return;
+        try {
+            let raw = (window.__rawLocalStorage ? window.__rawLocalStorage.get("system_master_auto_backup") : localStorage.getItem("system_master_auto_backup"));
+            if (!raw) return;
+            let pkg = JSON.parse(raw);
+            if (!pkg || typeof pkg !== "object") return;
+
+            if (categoryKey === "companyExpenses" && pkg.companyExpenses && pkg.companyExpenses[itemId]) {
+                delete pkg.companyExpenses[itemId];
+            } else if (categoryKey === "dailyRojmel" && pkg.dailyRojmel && pkg.dailyRojmel[itemId]) {
+                delete pkg.dailyRojmel[itemId];
+            } else if (categoryKey === "outwardInventory" && pkg.outwardInventory && pkg.outwardInventory[itemId]) {
+                delete pkg.outwardInventory[itemId];
+            } else if (categoryKey === "adminTallyEntries" && pkg.adminTallyEntries && pkg.adminTallyEntries[itemId]) {
+                delete pkg.adminTallyEntries[itemId];
+            } else if (categoryKey === "companyCapital" && pkg.companyCapital && pkg.companyCapital[itemId]) {
+                delete pkg.companyCapital[itemId];
+            }
+
+            let updatedJson = JSON.stringify(pkg);
+            if (window.__rawLocalStorage) {
+                window.__rawLocalStorage.set("system_master_auto_backup", updatedJson);
+            } else {
+                localStorage.setItem("system_master_auto_backup", updatedJson);
+            }
+        } catch(err) { console.error("Purge Error:", err); }
+    };
+
+    // ⚡ ૩. નોન-બ્લોકિંગ ફાસ્ટ ટોસ્ટ મેસેજ
     window.showMachToast = function(msg, bgColor) {
         let box = document.getElementById("machToastBox");
         if (!box) {
@@ -17060,44 +17186,249 @@
         }, 2200);
     };
 
-    // 📊 Summary ગણતરી 100ms Debounce સાથે (વારંવાર CPU લોડ નહીં પડે)
+  // 📊 Summary ગણતરી 100ms Debounce સાથે (સંપૂર્ણ શુદ્ધ કરેલ કોડ)
     if (typeof window.updateAccountsOverviewSummary === "function") {
         const _origSummary = window.updateAccountsOverviewSummary;
-        window.updateAccountsOverviewSummary = function(immediate) {
+        window.updateAccountsOverviewSummary = function(immediate) {    
             if (immediate === true) return _origSummary();
             if (accountsSummaryTimer) clearTimeout(accountsSummaryTimer);
             accountsSummaryTimer = setTimeout(() => { _origSummary(); }, 100);
         };
     }
+// 🛡️ યોગેશ માટે ઑફલાઇન ક્યારેય બ્લોક ન થાય તેવો ફૂલ-પ્રૂફ માસ્ટર ચેક
+    window.isOfflineBlocked = function() {
+        if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
+            return false; // મેઇન એડમિન યોગેશ માટે ઑફલાઇનમાં ક્યારેય રોકશે નહીં!
+        }
+        let real = (typeof window.__realNavigatorOnLine === "function") ? window.__realNavigatorOnLine() : navigator.onLine;
+        return !real;
+    };
 
-    // 🚫 બંધ રહેલા મોડલના ટેબલને બેકગ્રાઉન્ડમાં રી-રેન્ડર થતા અટકાવવા
-    function guardModalRender(openFnName, renderFnName, modalId) {
-        const origOpen = window[openFnName];
-        const origRender = window[renderFnName];
-        if (typeof origOpen === "function") {
-            window[openFnName] = function() {
-                window.__allowRenderModal[modalId] = true;
-                try { return origOpen.apply(this, arguments); }
-                finally { window.__allowRenderModal[modalId] = false; }
-            };
+    // 📝 Step 2: મુખ્ય બુકિંગ સેવ & ડિલીટ (vT એરર ફિક્સ અને ઑફલાઇન સપોર્ટ સાથે)
+    const _origSaveBooking = window.saveBooking;
+    window.saveBooking = function(afterAction = 'save') {
+        let name = document.getElementById("customerName") ? document.getElementById("customerName").value.trim() : "";
+        let statusSelectEl = document.getElementById("bookingStatus");
+        let status = statusSelectEl ? String(statusSelectEl.value || "pending").trim().toLowerCase() : "pending";
+
+        if (status === "available") {
+            if (!canUserDelete) { alert("❌ તમારી પાસે બુકિંગ રદ / ડિલીટ કરવાનો અધિકાર નથી!"); return; }
+            if (name === "" || confirm("શું તમે આ બુકિંગ રદ (ડિલીટ) કરીને તારીખ ખાલી કરવા માંગો છો?")) {
+                window.deleteCurrentModalBooking(true);
+            }
+            return;
         }
-        if (typeof origRender === "function") {
-            window[renderFnName] = function() {
-                let m = document.getElementById(modalId);
-                if (m && m.style.display !== "flex" && !window.__allowRenderModal[modalId]) return;
-                return origRender.apply(this, arguments);
-            };
+
+        if (name === "") { alert("કૃપા કરીને કસ્ટમરનું નામ દાખલ કરો!"); return; }
+
+        if (window.isOfflineBlocked()) {
+            alert("❌ ઇન્ટરનેટ બંધ છે! ઓનલાઇન હોય ત્યારે જ બુકિંગ સેવ થશે.");
+            return;
         }
-    }
-    guardModalRender("openExpenseLedgerModal", "renderExpensesTable", "expenseLedgerModal");
-    guardModalRender("openOutwardInventoryModal", "renderOutwardInventoryTable", "outwardInventoryModal");
-    guardModalRender("openRojmelModal", "renderRojmelData", "rojmelModal");
-    guardModalRender("openVendorModal", "renderVendorsTable", "vendorModal");
-    guardModalRender("openInventoryModal", "renderInventoryTable", "inventoryModal");
-    guardModalRender("openExpCategoryManagerModal", "renderCustomCategoriesTable", "expCategoryManagerModal");
+
+        let mobile = document.getElementById("mobile") ? document.getElementById("mobile").value.trim() : "";
+        if (afterAction === 'whatsapp' && (!mobile || mobile.length < 10)) {
+            alert("❌ કૃપા કરીને WhatsApp મોકલવા માટે કસ્ટમરનો સાચો ૧૦ આંકડાનો મોબાઈલ નંબર દાખલ કરો!");
+            return;
+        }
+
+        let targetFarmId = window.activeModalFarmId || window.editingOrigBookingFarmId || currentFarmId;
+        if (!targetFarmId || targetFarmId === "ALL") {
+            let farmSelect = document.getElementById("farmSelect");
+            if (farmSelect && farmSelect.value && farmSelect.value !== "ALL") {
+                targetFarmId = farmSelect.value;
+            } else {
+                alert("⚠️ કૃપા કરીને બુકિંગ સેવ કરવા માટે ઉપરથી ચોક્કસ ફાર્મ પસંદ કરો!");
+                return;
+            }
+        }
+
+        let cachedFarmsObj = {};
+        try { cachedFarmsObj = JSON.parse(localStorage.getItem("cached_farms") || "{}"); } catch(e){}
+        let saveFarmName = (cachedFarmsObj[targetFarmId] && cachedFarmsObj[targetFarmId].name)
+            ? cleanFarmTitle(cachedFarmsObj[targetFarmId].name)
+            : (currentFarmId === "ALL" ? "" : currentFarmName);
+
+        let receiptNo = document.getElementById("receiptNo") ? document.getElementById("receiptNo").value.trim() : "";
+        let hastakName = document.getElementById("hastakName") ? document.getElementById("hastakName").value.trim() : "";
+        let hastakMobile = document.getElementById("hastakMobile") ? document.getElementById("hastakMobile").value.trim() : "";
+        let event = document.getElementById("event") ? document.getElementById("event").value.trim() : "";
+        let guests = document.getElementById("guests") ? document.getElementById("guests").value.trim() : "";
+
+        let isCustomJamnvar = document.getElementById("customJamnvarToggle") ? document.getElementById("customJamnvarToggle").checked : false;
+        let slotTimeText = "";
+        let slotVacateText = "";
+        let customStartTime = "";
+        let customVacateTime = "";
+        let jamnvarNote = "";
+
+        let activeSlot = document.getElementById("bookingSlot") ? document.getElementById("bookingSlot").value : selectedSlot;
+        let def = getShiftDefaultTimings(activeSlot);
+
+        if (isCustomJamnvar) {
+            customStartTime = document.getElementById("customSlotStartTime") ? document.getElementById("customSlotStartTime").value : "";
+            customVacateTime = document.getElementById("customSlotVacateTime") ? document.getElementById("customSlotVacateTime").value : "";
+            jamnvarNote = document.getElementById("customJamnvarNote") ? document.getElementById("customJamnvarNote").value.trim() : "";
+            let sDisp = customStartTime ? attFormat12Hr(customStartTime) : attFormat12Hr(def.startTime);
+            let vDisp = customVacateTime ? attFormat12Hr(customVacateTime) : attFormat12Hr(def.vacateTime); // vT ની જગ્યાએ યોગ્ય variable fix કર્યો
+            slotTimeText = `${sDisp} થી ${vDisp}`;
+            slotVacateText = `${vDisp} વાગ્યે ફાર્મ ખાલી કરવાનું રહેશે.`;
+        } else {
+            slotTimeText = def.timeText;
+            slotVacateText = def.vacateText;
+        }
+
+        let mSavar = document.getElementById("mandapSavar") ? document.getElementById("mandapSavar").value.trim() : "";
+        let mBapor = document.getElementById("mandapBapor") ? document.getElementById("mandapBapor").value.trim() : "";
+        let mSanj = document.getElementById("mandapSanj") ? document.getElementById("mandapSanj").value.trim() : "";
+        let wCount = parseFloat(document.getElementById("watchmanCount") ? document.getElementById("watchmanCount").value : 0) || 0;
+        let wRate = parseFloat(document.getElementById("watchmanRate") ? document.getElementById("watchmanRate").value : 0) || 0;
+        let wTotal = wCount * wRate;
+
+        let note1 = document.getElementById("bookingNote1") ? document.getElementById("bookingNote1").value.trim() : "";
+        let note2 = document.getElementById("bookingNote2") ? document.getElementById("bookingNote2").value.trim() : "";
+        let note3 = document.getElementById("bookingNote3") ? document.getElementById("bookingNote3").value.trim() : "";
+
+        let basePackage = parseFloat(document.getElementById("basePackageAmount") ? document.getElementById("basePackageAmount").value : 0) || 0;
+        let extraTotal = (currentExtraItemsList || []).reduce((sum, item) => sum + parseFloat(item.total || 0), 0);
+        let kachara = parseFloat(document.getElementById("cleaningCharge") ? document.getElementById("cleaningCharge").value : 0) || 0;
+        let otherCharge = parseFloat(document.getElementById("otherExtraCharge") ? document.getElementById("otherExtraCharge").value : 0) || 0;
+        let otherChargeNote = document.getElementById("otherExtraChargeNote") ? document.getElementById("otherExtraChargeNote").value.trim() : "";
+
+        let totalAmount = basePackage + extraTotal + kachara + otherCharge + wTotal;
+        let advanceAmount = (currentPaymentsList || []).reduce((sum, item) => sum + parseFloat(item.amount || 0), 0);
+        let balanceAmount = Math.max(0, totalAmount - advanceAmount);
+
+        let isMultiDate = document.getElementById("multiDateToggle") ? document.getElementById("multiDateToggle").checked : false;
+        let endRawDate = document.getElementById("bookingEndDate") ? document.getElementById("bookingEndDate").value : "";
+        let targetBaseKeys = [selectedDateBaseKey];
+
+        if (isMultiDate && endRawDate) {
+            let startParts = selectedDateBaseKey.replace(STORAGE_PREFIX, "").split("_");
+            let startDate = new Date(parseInt(startParts[0]), parseInt(startParts[1]) - 1, parseInt(startParts[2]));
+            startDate.setHours(0, 0, 0, 0);
+            let endParts = endRawDate.split("-");
+            let endDate = new Date(parseInt(endParts[0]), parseInt(endParts[1]) - 1, parseInt(endParts[2]));
+            endDate.setHours(0, 0, 0, 0);
+
+            if (endDate >= startDate) {
+                targetBaseKeys = [];
+                let curr = new Date(startDate);
+                while (curr <= endDate) {
+                    let y = curr.getFullYear();
+                    let m = String(curr.getMonth() + 1).padStart(2, '0');
+                    let d = String(curr.getDate()).padStart(2, '0');
+                    targetBaseKeys.push(`${STORAGE_PREFIX}${y}_${m}_${d}`);
+                    curr.setDate(curr.getDate() + 1);
+                }
+            }
+        }
+
+        selectedSlot = activeSlot;
+        let targetRef = firebase.database().ref("farm_bookings").child(targetFarmId);
+        let savePromises = [];
+
+        targetBaseKeys.forEach((baseKey, idx) => {
+            let fullKey = `${baseKey}_${selectedSlot}`;
+            let loggedInPerson = window.currentOperatorName || localStorage.getItem("persistentLoggedUserName") || "Admin";
+            let isPrimaryDate = (idx === 0);
+
+            let bookingData = { 
+                farmId: targetFarmId, farmName: saveFarmName, receiptNo: isPrimaryDate ? receiptNo : "",
+                createdByName: loggedInPerson, dateKey: fullKey, baseDateKey: baseKey, slot: selectedSlot,
+                slotTimeText: slotTimeText, slotVacateText: slotVacateText, isCustomJamnvar: isCustomJamnvar,
+                customSlotStartTime: customStartTime, customSlotVacateTime: customVacateTime, jamnvarNote: jamnvarNote,
+                customerName: name, mobile: mobile, hastakName: hastakName, hastakMobile: hastakMobile,
+                event: event, guests: guests, mandapSavar: mSavar, mandapBapor: mBapor, mandapSanj: mSanj,
+                watchmanCount: isPrimaryDate ? wCount : 0, watchmanRate: isPrimaryDate ? wRate : 0, watchmanTotal: isPrimaryDate ? wTotal : 0,
+                bookingNote1: note1, bookingNote2: note2, bookingNote3: note3,
+                basePackageAmount: isPrimaryDate ? basePackage : 0, extraItems: isPrimaryDate ? currentExtraItemsList : [],
+                totalExtraAmount: isPrimaryDate ? extraTotal : 0, cleaningCharge: isPrimaryDate ? kachara : 0,
+                otherExtraCharge: isPrimaryDate ? otherCharge : 0, otherExtraChargeNote: isPrimaryDate ? otherChargeNote : "",
+                totalAmount: isPrimaryDate ? totalAmount : 0, advanceAmount: isPrimaryDate ? advanceAmount : 0,
+                balanceAmount: isPrimaryDate ? balanceAmount : 0, payments: isPrimaryDate ? currentPaymentsList : [],
+                status: status
+            };
+
+            let cleanBookingData = JSON.parse(JSON.stringify(bookingData));
+            let keysToRemove = [baseKey];
+            if (selectedSlot === 'fullday') { keysToRemove.push(`${baseKey}_morning`, `${baseKey}_evening`); }
+            else if (selectedSlot === 'morning' || selectedSlot === 'evening') { keysToRemove.push(`${baseKey}_fullday`); }
+            if (editingOrigBookingSlot && editingOrigBookingSlot !== selectedSlot) { keysToRemove.push(`${baseKey}_${editingOrigBookingSlot}`); }
+            if (editingOrigBookingKey && editingOrigBookingKey !== fullKey && baseKey === selectedDateBaseKey) { keysToRemove.push(editingOrigBookingKey); }
+            keysToRemove = [...new Set(keysToRemove)].filter(k => k && k !== fullKey);
+
+            if (!cachedAllFarmBookings[targetFarmId]) cachedAllFarmBookings[targetFarmId] = {};
+            keysToRemove.forEach(oldK => {
+                delete cloudBookings[oldK];
+                delete cachedAllFarmBookings[targetFarmId][oldK];
+                savePromises.push(targetRef.child(oldK).remove().catch(() => {}));
+            });
+
+            if (currentFarmId === targetFarmId || currentFarmId === "ALL") { cloudBookings[fullKey] = cleanBookingData; }
+            cachedAllFarmBookings[targetFarmId][fullKey] = cleanBookingData;
+            savePromises.push(targetRef.child(fullKey).set(cleanBookingData));
+        });
+
+        closeModal();
+        generateCalendar();
+        filterData();
+        updateAccountsOverviewSummary();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
+        showMachToast(`⚡ ${name} નું બુકિંગ સફળતાપૂર્વક સેવ થઈ ગયું!`);
+
+        if (afterAction === 'whatsapp') { sendWhatsAppReceipt(); }
+        else if (afterAction === 'print') { printInvoice(); }
+
+        setTimeout(() => {
+            Promise.all(savePromises).catch(err => console.warn("Cloud sync queued:", err));
+        }, 0);
+    };
+
+    window.deleteCurrentModalBooking = function(skipConfirm) {
+        if (!canUserDelete) { alert("❌ બુકિંગ ડિલીટ કરવાનો અધિકાર નથી!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (skipConfirm !== true && !confirm("શું તમે આ બુકિંગ રદ (ડિલીટ) કરવા માંગો છો?")) return;
+
+        let targetFarmId = window.activeModalFarmId || window.editingOrigBookingFarmId || currentFarmId;
+        if (!targetFarmId || targetFarmId === "ALL") {
+            let curBooking = cloudBookings[`${selectedDateBaseKey}_${selectedSlot}`] || cloudBookings[selectedDateBaseKey];
+            targetFarmId = (curBooking && curBooking.farmId) ? curBooking.farmId : "farm_1";
+        }
+
+        let fullKey = `${selectedDateBaseKey}_${selectedSlot}`;
+        let keysToRemove = [fullKey, selectedDateBaseKey];
+        if (editingOrigBookingKey) keysToRemove.push(editingOrigBookingKey);
+        if (editingOrigBookingSlot) keysToRemove.push(`${selectedDateBaseKey}_${editingOrigBookingSlot}`);
+        keysToRemove = [...new Set(keysToRemove)].filter(Boolean);
+
+        keysToRemove.forEach(k => {
+            delete cloudBookings[k];
+            if (cachedAllFarmBookings && cachedAllFarmBookings[targetFarmId]) {
+                delete cachedAllFarmBookings[targetFarmId][k];
+            }
+        });
+
+        closeModal();
+        generateCalendar();
+        filterData();
+        updateAccountsOverviewSummary();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
+        showMachToast("🗑️ બુકિંગ તરત રદ થઈ ગયું!", "#dc2626");
+
+        setTimeout(() => {
+            let rems = [];
+            let ref = firebase.database().ref("farm_bookings").child(targetFarmId);
+            keysToRemove.forEach(k => {
+                rems.push(ref.child(k).remove().catch(() => {}));
+                rems.push(firebase.database().ref("bookings").child(k).remove().catch(() => {}));
+            });
+            Promise.all(rems).catch(() => {});
+        }, 0);
+    };
 
     // =========================================================================
-    // 1. 💸 Step 4: ખર્ચ (Expense) 0ms Save & Delete
+    // 💸 Step 4: ખર્ચ (Expense) 0ms Save & Delete
     // =========================================================================
     window.saveExpense = function() {
         let role = window.currentUserRole || sessionStorage.getItem("loggedUserRole") || localStorage.getItem("persistentLoggedUserRole") || "";
@@ -17105,7 +17436,7 @@
             alert("❌ ખર્ચ સેવ કરવાનો અધિકાર નથી!");
             return;
         }
-        if (!navigator.onLine) {
+        if (window.isOfflineBlocked()) {
             alert("❌ ઇન્ટરનેટ બંધ છે! ઓનલાઇન હોય ત્યારે જ ખર્ચ સેવ થશે.");
             return;
         }
@@ -17141,13 +17472,11 @@
         closeExpenseModal();
         renderExpensesTable();
         updateAccountsOverviewSummary();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast("⚡ ખર્ચ તરત સેવ થઈ ગયો!");
 
-        // 🔥 Background Firebase & Rojmel Sync
         setTimeout(() => {
-            expensesRef.child(expId).set(expData).then(() => {
-                if (typeof autoBackupAllData === "function") autoBackupAllData();
-            }).catch(err => alert("❌ સર્વર પર ખર્ચ સેવ કરવામાં ભૂલ: " + (err?.message || err)));
+            expensesRef.child(expId).set(expData).catch(err => console.warn("Expense queued:", err));
             if (typeof upsertAutoRojmelEntry === "function") {
                 let expModeTxt = mode === 'cheque' ? `ચેક:${refNo}` : (mode === 'gpay' ? `GPay:${refNo}` : 'રોકડ');
                 let expRojmelDesc = `ખર્ચ [${cat}] (${farmName}) - ${expModeTxt}${note ? ' | ' + note : ''}`;
@@ -17159,29 +17488,29 @@
     window.deleteExpense = function(expId, note) {
         let role = window.currentUserRole || sessionStorage.getItem("loggedUserRole") || localStorage.getItem("persistentLoggedUserRole") || "";
         if (role !== 'admin') { alert("❌ માત્ર Admin ખર્ચ ડિલીટ કરી શકે છે!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે! ઓનલાઇન હોય ત્યારે જ ખર્ચ ડિલીટ થશે."); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         if (!confirm(`શું તમે આ ખર્ચ (${note || 'એન્ટ્રી'}) રદ/ડિલીટ કરવા માંગો છો?`)) return;
 
         // ⚡ 0ms Instant Delete
         delete cloudExpenses[expId];
+        window.purgeDeletedItemFromLocalStorageBackup("companyExpenses", expId);
         renderExpensesTable();
         updateAccountsOverviewSummary();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast("🗑️ ખર્ચ તરત ડિલીટ થઈ ગયો!", "#dc2626");
 
         setTimeout(() => {
-            expensesRef.child(expId).remove().then(() => {
-                if (typeof autoBackupAllData === "function") autoBackupAllData();
-            }).catch(err => alert("❌ ખર્ચ ડિલીટ કરવામાં ભૂલ: " + (err?.message || err)));
+            expensesRef.child(expId).remove().catch(() => {});
             if (typeof removeAutoRojmelByPrefix === "function") removeAutoRojmelByPrefix(`auto_exp_${expId}`);
         }, 0);
     };
 
     // =========================================================================
-    // 2. 🚚 Step 4: સામાન બહાર આપેલ / ભાડે ખાતાવહી 0ms Save, Return, Rent & Delete
+    // 🚚 Step 4: સામાન બહાર આપેલ / ભાડે ખાતાવહી 0ms Save, Return, Rent & Delete
     // =========================================================================
     window.saveOutwardDispatchEntry = function() {
         if (!checkOutwardPermission('edit')) { alert("❌ બહાર આપેલ સામાનની એન્ટ્રી ઉમેરવા કે સુધારવાનો અધિકાર નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે! ઓનલાઇન હોય ત્યારે જ સામાન એન્ટ્રી સેવ થશે."); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
 
         let item = (document.getElementById("outItemName").value || "").trim();
         let qty = parseFloat(document.getElementById("outItemQty").value) || 0;
@@ -17249,30 +17578,17 @@
         updateOutwardLiveBadge();
         cancelEditOutward();
         renderOutwardInventoryTable();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(editId ? `⚡ "${item}" તરત સુધારાઈ ગયો!` : `⚡ સામાન "${item}" તરત સેવ થઈ ગયો!`);
 
         setTimeout(() => {
-            outwardInvRef.child(id).set(entryData).then(() => {
-                if (typeof autoBackupAllData === "function") autoBackupAllData();
-            }).catch(err => alert("❌ ONLINE માં સામાન સેવ કરવામાં ભૂલ: " + (err?.message || err)));
-
-            if (typeof removeAutoRojmelByPrefix === "function" && typeof upsertAutoRojmelEntry === "function") {
-                removeAutoRojmelByPrefix(`auto_out_${entryData.id}_`);
-                (entryData.rentPayments || []).forEach((rp, idx) => {
-                    let rAmt = parseFloat(rp.amount || 0);
-                    if (rAmt > 0) {
-                        let rMode = rp.mode === 'cheque' ? `ચેક:${rp.refNumber || '-'}` : (rp.mode === 'gpay' ? `GPay:${rp.refNumber || '-'}` : 'રોકડ');
-                        let rDesc = `સામાન ભાડું: ${entryData.partyName} (${entryData.itemName}) - ${rMode}${rp.note ? ' | ' + rp.note : ''}`;
-                        upsertAutoRojmelEntry(`auto_out_${entryData.id}_${idx}`, rp.date || entryData.dispatchDate, "JAMA", rAmt, rDesc, "સામાન ભાડું");
-                    }
-                });
-            }
+            outwardInvRef.child(id).set(entryData).catch(err => console.warn("Outward queued:", err));
         }, 0);
     };
 
     window.returnOutwardItem = function(id) {
         if (!checkOutwardPermission('edit')) { alert("❌ સામાન પરત જમા લેવાની પરવાનગી નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે! ઓનલાઇન હોય ત્યારે જ સામાન જમા થશે."); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let entry = cloudOutwardInv[id];
         if (!entry) return;
         let pending = parseFloat(entry.pendingQty !== undefined ? entry.pendingQty : entry.qty);
@@ -17296,18 +17612,17 @@
         window.cloudOutwardInv = cloudOutwardInv;
         updateOutwardLiveBadge();
         renderOutwardInventoryTable();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(`⚡ ${returnedNow} ${updatedEntry.unit} "${updatedEntry.itemName}" તરત જમા થઈ ગયા!`);
 
         setTimeout(() => {
-            outwardInvRef.child(id).set(updatedEntry).then(() => {
-                if (typeof autoBackupAllData === "function") autoBackupAllData();
-            }).catch(err => alert("❌ ONLINE અપડેટ કરવામાં ભૂલ: " + (err?.message || err)));
+            outwardInvRef.child(id).set(updatedEntry).catch(() => {});
         }, 0);
     };
 
     window.confirmRentPayment = function() {
         if (!checkOutwardPermission('edit')) { alert("❌ ભાડું જમા કરવાનો અધિકાર નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે! ઓનલાઇન હોય ત્યારે જ ભાડું જમા થશે."); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let id = document.getElementById("rentPayEntryId").value;
         let entry = cloudOutwardInv[id];
         if (!entry) return;
@@ -17319,10 +17634,6 @@
         let note = document.getElementById("rentPayNoteInput").value.trim();
 
         if (payAmt <= 0 || !payDate) { alert("કૃપા કરીને માન્ય રકમ અને તારીખ દાખલ કરો!"); return; }
-        if ((payMode === "cheque" || payMode === "gpay") && !refNo) {
-            alert(`કૃપા કરીને ${payMode === 'cheque' ? 'ચેક નંબર' : 'GPay વિગત'} દાખલ કરો!`);
-            return;
-        }
 
         let updatedEntry = JSON.parse(JSON.stringify(entry));
         let totalRent = parseFloat(updatedEntry.totalRent || 0);
@@ -17342,49 +17653,41 @@
         updateOutwardLiveBadge();
         closeOutwardRentPayModal();
         renderOutwardInventoryTable();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(`⚡ ₹${payAmt.toLocaleString('en-IN')} ભાડું તરત જમા થઈ ગયું!`);
 
         setTimeout(() => {
-            outwardInvRef.child(id).set(updatedEntry).then(() => {
-                if (typeof autoBackupAllData === "function") autoBackupAllData();
-            }).catch(err => alert("❌ ઓનલાઇન ભાડું જમા કરવામાં ભૂલ: " + (err?.message || err)));
-            if (typeof upsertAutoRojmelEntry === "function") {
-                let rpIdx = updatedEntry.rentPayments.length - 1;
-                let rMode = payMode === 'cheque' ? `ચેક:${refNo || '-'}` : (payMode === 'gpay' ? `GPay:${refNo || '-'}` : 'રોકડ');
-                let rDesc = `સામાન ભાડું: ${updatedEntry.partyName} (${updatedEntry.itemName}) - ${rMode}${note ? ' | ' + note : ''}`;
-                upsertAutoRojmelEntry(`auto_out_${id}_${rpIdx}`, payDate, "JAMA", payAmt, rDesc, "સામાન ભાડું");
-            }
+            outwardInvRef.child(id).set(updatedEntry).catch(() => {});
         }, 0);
     };
 
     window.deleteOutwardEntry = function(id, itemName) {
         if (getSafeUserRole() !== 'admin') { alert("❌ માત્ર Admin (માલિક) જ સામાનની એન્ટ્રી ડિલીટ કરી શકે છે!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે! ઓનલાઇન હોય ત્યારે જ સામાન એન્ટ્રી ડિલીટ થશે."); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         if (!confirm(`શું તમે આ બહાર આપેલ સામાનની એન્ટ્રી (${itemName}) કાયમ માટે ડિલીટ કરવા માંગો છો?`)) return;
 
         // ⚡ 0ms Instant Delete
         delete cloudOutwardInv[id];
         window.cloudOutwardInv = cloudOutwardInv;
+        window.purgeDeletedItemFromLocalStorageBackup("outwardInventory", id);
         if (document.getElementById("editOutwardId")?.value === id) cancelEditOutward();
         updateOutwardLiveBadge();
         renderOutwardInventoryTable();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(`🗑️ સામાન "${itemName}" તરત ડિલીટ થઈ ગયો!`, "#dc2626");
 
         setTimeout(() => {
-            outwardInvRef.child(id).remove().then(() => {
-                if (typeof autoBackupAllData === "function") autoBackupAllData();
-            }).catch(err => alert("❌ ડિલીટ કરવામાં ભૂલ: " + (err?.message || err)));
-            if (typeof removeAutoRojmelByPrefix === "function") removeAutoRojmelByPrefix(`auto_out_${id}_`);
+            outwardInvRef.child(id).remove().catch(() => {});
         }, 0);
     };
 
     // =========================================================================
-    // 3. 🏦 Step 4: મૂડી, રોજમેળ, વેન્ડર, સ્ટોક & કેટેગરી 0ms Save / Delete
+    // 🏦 Step 4: મૂડી, રોજમેળ, વેન્ડર, સ્ટોક & કેટેગરી 0ms Save / Delete
     // =========================================================================
     window.saveCapitalEntry = function() {
         let role = window.currentUserRole || sessionStorage.getItem("loggedUserRole") || "";
         if (role !== 'admin' && !hasStep4Perm('Capital', 'edit')) { alert("❌ મૂડી રોકાણ ઉમેરવાનો અધિકાર નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let amt = parseFloat(document.getElementById("capAmount").value) || 0;
         let type = document.getElementById("capType").value;
         let acc = document.getElementById("capAccountName").value.trim() || "કેશ / બેંક";
@@ -17399,37 +17702,36 @@
         document.getElementById("capNote").value = "";
         renderCapitalTable();
         updateAccountsOverviewSummary();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast("⚡ મૂડી એન્ટ્રી તરત સેવ થઈ ગઈ!");
 
         setTimeout(() => {
-            capitalRef.child(cId).set(cData).catch(err => alert("❌ મૂડી સેવ કરવામાં ભૂલ: " + (err?.message || err)));
-            if (typeof upsertAutoRojmelEntry === "function") {
-                upsertAutoRojmelEntry(`auto_cap_${cId}`, dateVal, type === "IN" ? "JAMA" : "UDHAR", amt, `${type === "IN" ? "મૂડી જમા" : "મૂડી ઉપાડ"}: ${acc}${note ? ' | ' + note : ''}`, "મૂડી/બેંક");
-            }
+            capitalRef.child(cId).set(cData).catch(() => {});
         }, 0);
     };
 
     window.deleteCapitalEntry = function(cId) {
         let role = window.currentUserRole || sessionStorage.getItem("loggedUserRole") || "";
         if (role !== 'admin') { alert("❌ માત્ર Admin જ મૂડી એન્ટ્રી ડિલીટ કરી શકે છે!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         if (!confirm("શું તમે આ મૂડી એન્ટ્રી કાઢી નાખવા માંગો છો?")) return;
 
         delete cloudCapital[cId];
+        window.purgeDeletedItemFromLocalStorageBackup("companyCapital", cId);
         renderCapitalTable();
         updateAccountsOverviewSummary();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast("🗑️ મૂડી એન્ટ્રી તરત ડિલીટ થઈ ગઈ!", "#dc2626");
 
         setTimeout(() => {
-            capitalRef.child(cId).remove().catch(err => alert("❌ મૂડી ડિલીટ કરવામાં ભૂલ: " + (err?.message || err)));
-            if (typeof removeAutoRojmelByPrefix === "function") removeAutoRojmelByPrefix(`auto_cap_${cId}`);
+            capitalRef.child(cId).remove().catch(() => {});
         }, 0);
     };
 
     window.saveRojmelEntry = function() {
         let role = window.currentUserRole || sessionStorage.getItem("loggedUserRole") || "";
         if (role !== 'admin' && !hasStep4Perm('Rojmel', 'edit')) { alert("❌ રોજમેળમાં એન્ટ્રી કરવાનો અધિકાર નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let dateVal = document.getElementById("rojmelDate").value;
         let type = document.getElementById("rojmelType").value;
         let amt = parseFloat(document.getElementById("rojmelAmount").value) || 0;
@@ -17447,38 +17749,37 @@
         cloudRojmel[rId] = rData;
         cancelEditRojmel();
         renderRojmelData();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(editId ? "⚡ રોજમેળ તરત સુધારાઈ ગયો!" : "⚡ રોજમેળ એન્ટ્રી તરત સેવ થઈ ગઈ!");
 
         setTimeout(() => {
-            rojmelRef.child(rId).set(rData).then(() => {
-                if (typeof autoBackupAllData === "function") autoBackupAllData();
-            }).catch(err => alert("❌ રોજમેળ સેવ કરવામાં ભૂલ: " + (err?.message || err)));
+            rojmelRef.child(rId).set(rData).catch(() => {});
         }, 0);
     };
 
     window.deleteRojmelEntry = function(rId) {
         let role = window.currentUserRole || sessionStorage.getItem("loggedUserRole") || "";
         if (role !== 'admin') { alert("❌ માત્ર Admin જ રોજમેળ એન્ટ્રી ડિલીટ કરી શકે છે!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let r = cloudRojmel[rId];
         if (!confirm(`શું તમે આ રોજમેળ એન્ટ્રી ${r ? '(' + r.details + ')' : ''} રદ કરવા માંગો છો?`)) return;
 
         delete cloudRojmel[rId];
+        window.purgeDeletedItemFromLocalStorageBackup("dailyRojmel", rId);
         if (document.getElementById("editRojmelId")?.value === rId) cancelEditRojmel();
         renderRojmelData();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast("🗑️ રોજમેળ એન્ટ્રી તરત ડિલીટ થઈ ગઈ!", "#dc2626");
 
         setTimeout(() => {
-            rojmelRef.child(rId).remove().then(() => {
-                if (typeof autoBackupAllData === "function") autoBackupAllData();
-            }).catch(err => alert("❌ રોજમેળ ડિલીટ કરવામાં ભૂલ: " + (err?.message || err)));
+            rojmelRef.child(rId).remove().catch(() => {});
         }, 0);
     };
 
     window.saveNewVendor = function() {
         let role = window.currentUserRole || sessionStorage.getItem("loggedUserRole") || "";
         if (role !== 'admin' && !hasStep4Perm('Vendor', 'edit')) { alert("❌ વેન્ડર ઉમેરવાનો અધિકાર નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let name = document.getElementById("vendName").value.trim();
         let cat = document.getElementById("vendCategory").value;
         let mob = document.getElementById("vendMobile").value.trim();
@@ -17492,6 +17793,7 @@
         document.getElementById("vendName").value = "";
         document.getElementById("vendMobile").value = "";
         document.getElementById("vendBillAmt").value = "";
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast("⚡ વેન્ડર તરત ઉમેરાઈ ગયો!");
         setTimeout(() => { vendorRef.child(vId).set(vData); }, 0);
     };
@@ -17499,7 +17801,7 @@
     window.payVendorAmount = function(vId) {
         let role = window.currentUserRole || sessionStorage.getItem("loggedUserRole") || "";
         if (role !== 'admin' && !hasStep4Perm('Vendor', 'edit')) { alert("❌ વેન્ડર ચુકવણી નોંધવાનો અધિકાર નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let v = cloudVendors[vId];
         if (!v) return;
         let amt = parseFloat(prompt(`"${v.name}" ને કેટલી રકમ ચૂકવો છો? (₹):`));
@@ -17508,34 +17810,30 @@
         let newPaid = parseFloat(v.paidAmount || 0) + amt;
         cloudVendors[vId].paidAmount = newPaid;
         renderVendorsTable();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(`⚡ ₹${amt.toLocaleString('en-IN')} ચુકવણી તરત નોંધાઈ ગઈ!`);
         setTimeout(() => {
             vendorRef.child(vId).update({ paidAmount: newPaid });
-            if (typeof upsertAutoRojmelEntry === "function") {
-                upsertAutoRojmelEntry(`auto_vend_${vId}_${Date.now()}`, "", "UDHAR", amt, `વેન્ડર ચુકવણી: ${v.name} (${v.category || 'વેન્ડર'})`, "વેન્ડર");
-            }
         }, 0);
     };
 
     window.deleteVendor = function(vId, name) {
         let role = window.currentUserRole || sessionStorage.getItem("loggedUserRole") || "";
         if (role !== 'admin') { alert("❌ માત્ર Admin જ વેન્ડર ડિલીટ કરી શકે છે!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         if (!confirm(`શું તમે વેન્ડર "${name}" નું ખાતું ડિલીટ કરવા માંગો છો?`)) return;
 
         delete cloudVendors[vId];
         renderVendorsTable();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(`🗑️ વેન્ડર "${name}" તરત ડિલીટ થઈ ગયો!`, "#dc2626");
-        setTimeout(() => {
-            vendorRef.child(vId).remove();
-            if (typeof removeAutoRojmelByPrefix === "function") removeAutoRojmelByPrefix(`auto_vend_${vId}_`);
-        }, 0);
+        setTimeout(() => { vendorRef.child(vId).remove(); }, 0);
     };
 
     window.saveInventoryItem = function() {
         let role = window.currentUserRole || sessionStorage.getItem("loggedUserRole") || "";
         if (role !== 'admin' && !hasStep4Perm('Inventory', 'edit')) { alert("❌ નવો સ્ટોક ઉમેરવાનો અધિકાર નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let name = document.getElementById("invItemName").value.trim();
         let qty = parseFloat(document.getElementById("invTotalQty").value) || 0;
         let unit = document.getElementById("invUnit").value.trim() || "નંગ";
@@ -17549,6 +17847,7 @@
         document.getElementById("invItemName").value = "";
         document.getElementById("invTotalQty").value = "";
         document.getElementById("invLocation").value = "";
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast("⚡ સ્ટોક આઇટમ તરત સેવ થઈ ગઈ!");
         setTimeout(() => { inventoryRef.child(itemId).set(itemData); }, 0);
     };
@@ -17556,7 +17855,7 @@
     window.changeItemStock = function(itemId, action) {
         let role = window.currentUserRole || sessionStorage.getItem("loggedUserRole") || "";
         if (role !== 'admin' && !hasStep4Perm('Inventory', 'edit')) { alert("❌ સ્ટોકમાં વધઘટ કરવાનો અધિકાર નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let item = cloudInventory[itemId];
         if (!item) return;
         let qty = parseFloat(prompt(action === 'out' ? `"${item.name}" કેટલા નંગ ઇવેન્ટમાં બહાર આપ્યા?` : `"${item.name}" કેટલા નંગ પાછા જમા લીધા?`));
@@ -17565,6 +17864,7 @@
         curOut = action === 'out' ? (curOut + qty) : Math.max(0, curOut - qty);
         cloudInventory[itemId].outQty = curOut;
         renderInventoryTable();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast("⚡ સ્ટોક અપડેટ થઈ ગયો!");
         setTimeout(() => { inventoryRef.child(itemId).update({ outQty: curOut }); }, 0);
     };
@@ -17572,11 +17872,12 @@
     window.deleteInventoryItem = function(itemId, name) {
         let role = window.currentUserRole || sessionStorage.getItem("loggedUserRole") || "";
         if (role !== 'admin') { alert("❌ માત્ર Admin જ સામાન સ્ટોક ડિલીટ કરી શકે છે!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         if (!confirm(`શું તમે સામાન "${name}" સ્ટોકમાંથી ડિલીટ કરવા માંગો છો?`)) return;
 
         delete cloudInventory[itemId];
         renderInventoryTable();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(`🗑️ સ્ટોક "${name}" તરત ડિલીટ થઈ ગયો!`, "#dc2626");
         setTimeout(() => { inventoryRef.child(itemId).remove(); }, 0);
     };
@@ -17584,7 +17885,7 @@
     window.addCustomExpenseCategory = function() {
         let role = window.currentUserRole || sessionStorage.getItem("loggedUserRole") || "";
         if (role !== 'admin' && !hasStep4Perm('Category', 'edit')) { alert("❌ નવી ખર્ચ કેટેગરી ઉમેરવાનો અધિકાર નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let name = document.getElementById("newCustomCatName").value.trim();
         if (!name) { alert("કૃપા કરીને કેટેગરીનું નામ લખો!"); return; }
         let id = "cat_" + Date.now();
@@ -17600,7 +17901,7 @@
     window.editCustomExpenseCategory = function(catId, oldName) {
         let role = window.currentUserRole || sessionStorage.getItem("loggedUserRole") || "";
         if (role !== 'admin' && !hasStep4Perm('Category', 'edit')) { alert("❌ ખર્ચ કેટેગરી સુધારવાનો અધિકાર નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let newName = prompt("કેટેગરીનું નવું નામ લખો:", oldName);
         if (newName && newName.trim() !== "" && newName !== oldName) {
             cloudCustomCats[catId].name = newName.trim();
@@ -17614,7 +17915,7 @@
     window.deleteCustomExpenseCategory = function(catId, name) {
         let role = window.currentUserRole || sessionStorage.getItem("loggedUserRole") || "";
         if (role !== 'admin') { alert("❌ માત્ર Admin જ ખર્ચ કેટેગરી ડિલીટ કરી શકે છે!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         if (!confirm(`શું તમે ખર્ચ કેટેગરી "${name}" ડિલીટ કરવા માંગો છો?`)) return;
         delete cloudCustomCats[catId];
         renderCustomCategoriesTable();
@@ -17624,11 +17925,11 @@
     };
 
     // =========================================================================
-    // 4. 📒 Admin Personal Tally 0ms Save / Delete
+    // 📒 Admin Personal Tally 0ms Save / Delete
     // =========================================================================
     window.addAdminTallyAccount = function() {
         if (getTallySafeRole() !== "admin") return;
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let inp = document.getElementById("tallyNewAccountName");
         let name = (inp.value || "").trim();
         if (!name) { alert("કૃપા કરીને વ્યક્તિ કે ટીમનું નામ દાખલ કરો!"); return; }
@@ -17648,7 +17949,7 @@
 
     window.deleteAdminTallyAccount = function(accId) {
         if (getTallySafeRole() !== "admin") return;
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let acc = cloudTallyAccounts[accId];
         if (!acc || !confirm(`શું તમે "${acc.name}" ખાતું લિસ્ટમાંથી દૂર કરવા માંગો છો?`)) return;
         delete cloudTallyAccounts[accId];
@@ -17659,7 +17960,7 @@
 
     window.saveAdminTallyEntry = function() {
         if (getTallySafeRole() !== "admin") return;
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let accSel = document.getElementById("tallyAccountSelect");
         let accId = accSel ? accSel.value : "";
         let accName = (accSel && accSel.selectedIndex >= 0) ? accSel.options[accSel.selectedIndex].text : "";
@@ -17686,30 +17987,33 @@
         cloudTallyEntries[eId] = entryData;
         cancelEditAdminTallyEntry();
         renderAdminTallyAll();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(editId ? "⚡ Tally એન્ટ્રી તરત સુધારાઈ ગઈ!" : "⚡ Tally એન્ટ્રી તરત સેવ થઈ ગઈ!");
         setTimeout(() => {
-            adminTallyEntriesRef.child(eId).set(entryData).catch(err => alert("❌ સેવ કરવામાં ભૂલ: " + (err?.message || err)));
+            adminTallyEntriesRef.child(eId).set(entryData).catch(err => console.warn("Tally queued:", err));
         }, 0);
     };
 
     window.deleteAdminTallyEntry = function(eId) {
         if (getTallySafeRole() !== "admin") return;
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let e = cloudTallyEntries[eId];
         if (!e || !confirm(`શું તમે "${e.accountName} - ${e.particulars} (₹${e.amount})" એન્ટ્રી ડિલીટ કરવા માંગો છો?`)) return;
         delete cloudTallyEntries[eId];
+        window.purgeDeletedItemFromLocalStorageBackup("adminTallyEntries", eId);
         if (document.getElementById("editTallyEntryId")?.value === eId) cancelEditAdminTallyEntry();
         renderAdminTallyAll();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast("🗑️ Tally એન્ટ્રી તરત ડિલીટ થઈ ગઈ!", "#dc2626");
         setTimeout(() => { adminTallyEntriesRef.child(eId).remove(); }, 0);
     };
 
     // =========================================================================
-    // 5. 📋 Step 2 Booking Table Delete & Step 3 Worker/Upad/Salary/Night 0ms
+    // 👷‍♂️ Step 3: કારીગર, ઉપાડ, પગાર & નાઇટ 0ms Save & Delete
     // =========================================================================
     window.deleteBooking = function(key, explicitFarmId = "") {
         if (!canUserDelete) { alert("❌ તમારી પાસે ડેટા ડિલીટ કરવાનો અધિકાર નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે! ઓનલાઇન હોય ત્યારે જ બુકિંગ ડિલીટ થશે."); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         if (!confirm("શું તમે આ બુકિંગ કાયમ માટે ડિલીટ કરવા માંગો છો?")) return;
 
         let targetFarmId = explicitFarmId || currentFarmId;
@@ -17743,10 +18047,10 @@
             });
         });
 
-        // ⚡ 0ms Instant UI
         generateCalendar();
         filterData();
         updateAccountsOverviewSummary();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast("🗑️ બુકિંગ તરત ડિલીટ થઈ ગયું!", "#dc2626");
 
         setTimeout(() => {
@@ -17754,23 +18058,17 @@
             Object.keys(farmKeysMap).forEach(fId => {
                 let ref = firebase.database().ref("farm_bookings").child(fId);
                 farmKeysMap[fId].forEach(k => {
-                    removePromises.push(ref.child(k).remove());
+                    removePromises.push(ref.child(k).remove().catch(() => {}));
                     removePromises.push(firebase.database().ref("bookings").child(k).remove().catch(() => {}));
-                    if (typeof removeAutoRojmelByPrefix === "function") {
-                        removeAutoRojmelByPrefix(`auto_bk_${fId}_${k}_`);
-                        removeAutoRojmelByPrefix(`auto_bk_${k}_`);
-                    }
                 });
             });
-            Promise.all(removePromises).then(() => {
-                if (typeof autoBackupAllData === "function") autoBackupAllData();
-            }).catch(err => alert("❌ ડિલીટ કરવામાં ભૂલ: " + (err?.message || err)));
+            Promise.all(removePromises).catch(() => {});
         }, 0);
     };
 
     window.saveWorker = function() {
         if (!canUserEditWorkerProfile) { alert("❌ વર્કર સેવ કરવાની પરવાનગી નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let name = document.getElementById("wName").value.trim();
         let salary = parseFloat(document.getElementById("wSalary").value) || 0;
         if (!name || salary <= 0) { alert("કૃપા કરીને વર્કરનું નામ અને માન્ય પગાર દાખલ કરો!"); return; }
@@ -17794,38 +18092,34 @@
         cachedAllFarmWorkers[targetFarm][wId] = workerData;
         closeWorkerModal();
         renderWorkersTable();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(`⚡ વર્કર "${name}" તરત સેવ થઈ ગયા!`);
 
         setTimeout(() => {
-            firebase.database().ref("farm_workers").child(targetFarm).child(wId).set(workerData)
-                .catch(err => alert("❌ વર્કર સેવ કરવામાં ભૂલ: " + (err?.message || err)));
+            firebase.database().ref("farm_workers").child(targetFarm).child(wId).set(workerData).catch(() => {});
         }, 0);
     };
 
     window.deleteWorker = function(wId, name) {
         if (!canUserDeleteWorker) { alert("❌ વર્કર ડિલીટ કરવાનો અધિકાર નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         if (!confirm(`શું તમે કારીગર "${name}" નું પૂરું ખાતું ડિલીટ કરવા માંગો છો?`)) return;
 
         let { farmId: targetFId } = getWorkerById(wId);
         delete cloudWorkers[wId];
         if (cachedAllFarmWorkers[targetFId]) delete cachedAllFarmWorkers[targetFId][wId];
         renderWorkersTable();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(`🗑️ કારીગર "${name}" તરત ડિલીટ થઈ ગયા!`, "#dc2626");
 
         setTimeout(() => {
-            firebase.database().ref("farm_workers").child(targetFId).child(wId).remove()
-                .catch(err => alert("❌ વર્કર ડિલીટ કરવામાં ભૂલ: " + (err?.message || err)));
-            if (typeof removeAutoRojmelByPrefix === "function") {
-                removeAutoRojmelByPrefix(`auto_upad_${wId}_`);
-                removeAutoRojmelByPrefix(`auto_sal_${wId}_`);
-            }
+            firebase.database().ref("farm_workers").child(targetFId).child(wId).remove().catch(() => {});
         }, 0);
     };
 
     window.addWorkerUpad = function(action = 'save') {
         if (!canUserAddUpad) { alert("❌ ઉપાડ આપવાની પરવાનગી નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let amt = parseFloat(document.getElementById("newUpadAmount").value);
         let dateVal = document.getElementById("newUpadDate").value;
         let timeVal = document.getElementById("newUpadTime").value;
@@ -17833,7 +18127,6 @@
         let refNo = document.getElementById("newUpadRefInput").value.trim();
         let note = document.getElementById("newUpadNote").value.trim();
         if (!amt || amt <= 0 || !dateVal) { alert("કૃપા કરીને માન્ય રકમ અને તારીખ પસંદ કરો!"); return; }
-        if ((mode === "cheque" || mode === "gpay") && !refNo) { alert("કૃપા કરીને ચેક નંબર / GPay ID દાખલ કરો!"); return; }
 
         let parts = dateVal.split("-");
         let formattedDate = `${parts[2]}/${parts[1]}/${parts[0]}`;
@@ -17857,6 +18150,7 @@
         document.getElementById("upadRefGroup").style.display = "none";
         renderUpadModalDetails();
         renderWorkersTable();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
 
         let balance = parseFloat(updatedW.salary || 0) - updatedW.upads.reduce((s, u) => s + parseFloat(u.amount || 0), 0);
         let modeText = mode === 'cheque' ? `ચેક (${refNo})` : (mode === 'gpay' ? `GPay (${refNo})` : 'રોકડ (Cash)');
@@ -17865,24 +18159,18 @@
         else showMachToast(`⚡ ${updatedW.name} નો ₹${amt.toLocaleString('en-IN')} ઉપાડ તરત સેવ થઈ ગયો!`);
 
         setTimeout(() => {
-            firebase.database().ref("farm_workers").child(targetFId).child(selectedWorkerIdForUpad).set(updatedW)
-                .catch(err => alert("❌ ઉપાડ સેવ કરવામાં ભૂલ: " + (err?.message || err)));
-            if (typeof upsertAutoRojmelEntry === "function") {
-                let uModeTxt = mode === "cheque" ? `ચેક:${refNo}` : (mode === "gpay" ? `GPay:${refNo}` : "રોકડ");
-                upsertAutoRojmelEntry(`auto_upad_${selectedWorkerIdForUpad}_${upadEntry.timestamp}`, dateVal, "UDHAR", amt, `કારીગર ઉપાડ: ${updatedW.name} - ${uModeTxt}${note ? ' | ' + note : ''}`, "ઉપાડ");
-            }
+            firebase.database().ref("farm_workers").child(targetFId).child(selectedWorkerIdForUpad).set(updatedW).catch(() => {});
         }, 0);
     };
 
     window.deleteWorkerUpad = function(index) {
         if (!canUserDeleteUpad) { alert("❌ ઉપાડ ડિલીટ કરવાનો અધિકાર નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         if (!confirm("શું તમે આ ઉપાડની એન્ટ્રી રદ કરવા માંગો છો?")) return;
 
         let { worker: w, farmId: targetFId } = getWorkerById(selectedWorkerIdForUpad);
         if (!w) return;
         let updatedW = JSON.parse(JSON.stringify(w));
-        let removedUpad = updatedW.upads && updatedW.upads[index];
         updatedW.upads.splice(index, 1);
 
         if (targetFId === currentFarmId) cloudWorkers[selectedWorkerIdForUpad] = updatedW;
@@ -17891,19 +18179,16 @@
         if (typeof cancelEditWorkerUpad === "function") cancelEditWorkerUpad();
         renderUpadModalDetails();
         renderWorkersTable();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast("🗑️ ઉપાડ એન્ટ્રી તરત ડિલીટ થઈ ગઈ!", "#dc2626");
 
         setTimeout(() => {
-            firebase.database().ref("farm_workers").child(targetFId).child(selectedWorkerIdForUpad).set(updatedW)
-                .catch(err => alert("❌ ઉપાડ ડિલીટ કરવામાં ભૂલ: " + (err?.message || err)));
-            if (removedUpad && removedUpad.timestamp && typeof removeAutoRojmelByPrefix === "function") {
-                removeAutoRojmelByPrefix(`auto_upad_${selectedWorkerIdForUpad}_${removedUpad.timestamp}`);
-            }
+            firebase.database().ref("farm_workers").child(targetFId).child(selectedWorkerIdForUpad).set(updatedW).catch(() => {});
         }, 0);
     };
 
     window.confirmSalaryPayment = function() {
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let { worker: w, farmId: targetFId } = getWorkerById(selectedWorkerIdForSalary);
         if (!w) return;
         let salMonth = document.getElementById("salMonth").value;
@@ -17914,7 +18199,6 @@
         let timeVal = document.getElementById("salPayTime").value;
         let note = document.getElementById("salNote").value.trim();
         if (!salMonth || actualPaid <= 0 || !dateVal) { alert("કૃપા કરીને મહિનો, રકમ અને તારીખ દાખલ કરો!"); return; }
-        if ((mode === "cheque" || mode === "gpay") && !refNo) { alert("કૃપા કરીને ચેક નંબર / GPay ID દાખલ કરો!"); return; }
 
         let parts = dateVal.split("-");
         let updatedWorker = JSON.parse(JSON.stringify(w));
@@ -17930,21 +18214,17 @@
         cachedAllFarmWorkers[targetFId][selectedWorkerIdForSalary] = updatedWorker;
         closeSalaryPayModal();
         renderWorkersTable();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(`⚡ ${updatedWorker.name} નો પગાર તરત ચૂકવાઈ ગયો!`);
 
         setTimeout(() => {
-            firebase.database().ref("farm_workers").child(targetFId).child(selectedWorkerIdForSalary).set(updatedWorker)
-                .catch(err => alert("❌ પગાર સેવ કરવામાં ભૂલ: " + (err?.message || err)));
-            if (typeof upsertAutoRojmelEntry === "function") {
-                let sModeTxt = mode === "cheque" ? `ચેક:${refNo}` : (mode === "gpay" ? `GPay:${refNo}` : "રોકડ");
-                upsertAutoRojmelEntry(`auto_sal_${selectedWorkerIdForSalary}_${salMonth}`, dateVal, "UDHAR", actualPaid, `કારીગર પગાર: ${updatedWorker.name} (${salMonth}) - ${sModeTxt}${note ? ' | ' + note : ''}`, "પગાર");
-            }
+            firebase.database().ref("farm_workers").child(targetFId).child(selectedWorkerIdForSalary).set(updatedWorker).catch(() => {});
         }, 0);
     };
 
     window.saveWorkerNightEntry = function() {
         if (!canModifyAttendance()) { alert("❌ નાઇટ એન્ટ્રી સેવ કરવાનો અધિકાર નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let wId = document.getElementById("nightEntryWorkerSelect").value;
         let workersMap = getAttFarmWorkersMap();
         let w = workersMap[wId];
@@ -17957,7 +18237,6 @@
         let customRaw = document.getElementById("nightCustomAmount").value;
         let note = document.getElementById("nightNote").value.trim();
         if (!dateISO) { alert("કૃપા કરીને નાઇટ તારીખ પસંદ કરો!"); return; }
-        if (nType === "time" && (!inTime || !outTime || inTime === outTime)) { alert("ટાઈમ મુજબ નાઇટ માટે શરૂ અને પૂર્ણ ટાઈમ અલગ દાખલ કરો!"); return; }
 
         let p = dateISO.split("-");
         let year = parseInt(p[0], 10), monthIndex = parseInt(p[1], 10) - 1;
@@ -17991,6 +18270,7 @@
         renderNightTabView();
         renderAttendanceCalendarAndReport();
         if (typeof renderWorkersTable === "function") renderWorkersTable();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(`⚡ ${w.name} ની નાઇટ (₹${res.finalAmount.toLocaleString('en-IN')}) તરત સેવ થઈ ગઈ!`);
 
         setTimeout(() => {
@@ -17998,34 +18278,29 @@
             if (editId && (origW !== wId || origYm !== ymKey || origF !== fId)) {
                 promises.push(firebase.database().ref(`worker_night_overtime/${origF}/${origYm}/${origW}/${editId}`).remove());
             }
-            Promise.all(promises).then(() => {
-                if (typeof autoBackupAllData === "function") autoBackupAllData();
-            }).catch(err => alert("❌ નાઇટ સેવ કરવામાં ભૂલ: " + (err?.message || err)));
+            Promise.all(promises).catch(() => {});
         }, 0);
     };
 
     window.deleteNightEntry = function(fId, ymKey, wId, nId) {
         if (!canModifyAttendance()) { alert("❌ નાઇટ એન્ટ્રી ડિલીટ કરવાનો અધિકાર નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         if (!confirm("શું તમે આ નાઇટ / ઓવરટાઇમ એન્ટ્રી રદ કરવા માંગો છો?")) return;
 
         if (cloudWorkerNightOT[fId]?.[ymKey]?.[wId]?.[nId]) delete cloudWorkerNightOT[fId][ymKey][wId][nId];
         renderNightTabView();
         renderAttendanceCalendarAndReport();
         if (typeof renderWorkersTable === "function") renderWorkersTable();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast("🗑️ નાઇટ એન્ટ્રી તરત ડિલીટ થઈ ગઈ!", "#dc2626");
 
         setTimeout(() => {
-            firebase.database().ref(`worker_night_overtime/${fId}/${ymKey}/${wId}/${nId}`).remove().then(() => {
-                if (typeof autoBackupAllData === "function") autoBackupAllData();
-            }).catch(err => alert("❌ નાઇટ ડિલીટ કરવામાં ભૂલ: " + (err?.message || err)));
+            firebase.database().ref(`worker_night_overtime/${fId}/${ymKey}/${wId}/${nId}`).remove().catch(() => {});
         }, 0);
     };   
+
     window.deleteAttendanceRecordDirect = function(wId, w, dateISO) {
-        if (!navigator.onLine) {
-            alert("❌ ઇન્ટરનેટ બંધ છે! ઓનલાઇન હોય ત્યારે જ હાજરી ડિલીટ થશે.");
-            return;
-        }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let ymKey = dateISO.slice(0, 7);
         let fId = w.farmId || currentFarmId;
         if (cloudWorkerAttendance[fId]?.[ymKey]?.[wId]?.[dateISO]) {
@@ -18033,18 +18308,17 @@
         }
         renderAttendanceCalendarAndReport();
         onAttDateInputChange();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast("🗑️ હાજરી તરત રદ થઈ ગઈ!", "#dc2626");
 
         setTimeout(() => {
-            firebase.database().ref(`worker_attendance/${fId}/${ymKey}/${wId}/${dateISO}`).remove().then(() => {
-                if (typeof autoBackupAllData === "function") autoBackupAllData();
-            }).catch(err => alert("❌ હાજરી ડિલીટ કરવામાં ભૂલ: " + (err?.message || err)));
+            firebase.database().ref(`worker_attendance/${fId}/${ymKey}/${wId}/${dateISO}`).remove().catch(() => {});
         }, 0);
     };
 
     window.saveQuickNightFromCalendar = function(isAutoFirstCheck) {
         if (!canModifyAttendance()) { alert("❌ નાઇટ એન્ટ્રી કરવાનો અધિકાર નથી!"); return; }
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let wId = document.getElementById("attWorkerSelect").value;
         let workersMap = getAttFarmWorkersMap();
         let w = workersMap[wId];
@@ -18083,18 +18357,17 @@
         syncQuickNightCheckboxUI();
         renderAttendanceCalendarAndReport();
         if (typeof renderWorkersTable === "function") renderWorkersTable();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast("🌙 નાઇટ તરત સેવ થઈ ગઈ!");
 
         setTimeout(() => {
-            firebase.database().ref(`worker_night_overtime/${fId}/${ymKey}/${wId}/${nId}`).set(entry).then(() => {
-                if (typeof autoBackupAllData === "function") autoBackupAllData();
-            }).catch(err => alert("❌ નાઇટ સેવ કરવામાં ભૂલ: " + (err?.message || err)));
+            firebase.database().ref(`worker_night_overtime/${fId}/${ymKey}/${wId}/${nId}`).set(entry).catch(() => {});
         }, 0);
     };
 
     window.editAdminTallyAccount = function(accId) {
         if (getTallySafeRole() !== "admin") return;
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let acc = cloudTallyAccounts[accId];
         if (!acc) return;
         let newName = prompt("વ્યક્તિ / ટીમનું નવું નામ લખો:", acc.name);
@@ -18111,33 +18384,31 @@
             }
         });
         renderAdminTallyAll();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(`⚡ નામ "${newName}" તરત બદલાઈ ગયું!`);
 
         setTimeout(() => {
             let updates = [adminTallyAccountsRef.child(accId).set(updatedAcc)];
             entryIds.forEach(eId => updates.push(adminTallyEntriesRef.child(eId).update({ accountName: newName })));
-            Promise.all(updates).then(() => {
-                if (typeof autoBackupAllData === "function") autoBackupAllData();
-            });
+            Promise.all(updates).catch(() => {});
         }, 0);
     };
 
     window.saveAdminTallyMasterPhones = function() {
         if (getTallySafeRole() !== "admin") return;
-        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (window.isOfflineBlocked()) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
         let val = document.getElementById("tallyMasterPhonesInput").value.trim();
         let newCfg = { whatsappNumbers: val, updatedAt: Date.now() };
         cloudTallyConfig = newCfg;
         renderQuickMasterWaButtons();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast("⚡ Master WhatsApp નંબરો તરત સેવ થઈ ગયા!");
         setTimeout(() => {
-            adminTallyConfigRef.set(newCfg).then(() => {
-                if (typeof autoBackupAllData === "function") autoBackupAllData();
-            });
+            adminTallyConfigRef.set(newCfg).catch(() => {});
         }, 0);
     };
-})();
-</script>
+})();  
+</script> 
 <!-- ⛔ બ્લોક કરેલ યુઝર માટે Full-Screen Block Overlay -->
 <div id="userBlockedOverlay" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.96); backdrop-filter:blur(6px); z-index:999999; justify-content:center; align-items:center; padding:16px;">
     <div style="background:#ffffff; border:3px solid #dc2626; border-radius:16px; max-width:460px; width:100%; padding:28px 22px; text-align:center; box-shadow:0 25px 50px -12px rgba(0,0,0,0.5);">
