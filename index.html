@@ -63,11 +63,11 @@
                 } catch(e) {}
             };
 
-            try {
-                if (!window.isMainYogeshAdmin()) {
+             try {
+                let savedRoleCheck = origGet.call(window.localStorage, "persistentLoggedUserRole");
+                if (savedRoleCheck && !window.isMainYogeshAdmin()) {
                     window.clearNonMainAdminLocalCache();
                 }
-
                 Storage.prototype.setItem = function(k, v) {
                     if (this === window.localStorage && isOfflineDataKey(k)) {
                         if (!window.isMainYogeshAdmin()) {
@@ -232,6 +232,45 @@
             box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2);
         }
         .modal-title { font-size: 18px; font-weight: 700; color: var(--primary); margin-bottom: 15px; }
+
+         /* 📌 બુકિંગ ફોર્મનું હેડર (📝 બુકિંગ ફોર્મ + ✕ Exit) હંમેશા ઉપર સ્થિર રહે અને નીચે ફક્ત ફોર્મ સ્ક્રોલ થાય */
+        #bookingModal .modal-content {
+            padding: 0 24px 24px 24px !important;
+            max-height: 90vh !important;
+            overflow-y: auto !important;
+            position: relative;
+        }
+        #bookingModal .modal-title {
+            position: sticky !important;
+            top: 0 !important;
+            z-index: 60 !important;
+            background: #ffffff !important;
+            margin: 0 -24px 15px -24px !important;
+            padding: 15px 24px 12px 24px !important;
+            border-bottom: 2px solid #e2e8f0 !important;
+            border-radius: 14px 14px 0 0 !important;
+            box-shadow: 0 4px 10px -2px rgba(15, 23, 42, 0.10) !important;
+        }
+        @media (min-width: 769px) and (max-width: 1366px) {
+            #bookingModal .modal-content {
+                padding: 0 18px 18px 18px !important;
+            }
+            #bookingModal .modal-title {
+                margin: 0 -18px 14px -18px !important;
+                padding: 14px 18px 11px 18px !important;
+            }
+        }
+        @media (max-width: 768px) {
+            #bookingModal .modal-content {
+                padding: 0 10px 14px 10px !important;
+                max-height: 88vh !important;
+                overflow-y: auto !important;
+            }
+            #bookingModal .modal-title {
+                margin: 0 -10px 12px -10px !important;
+                padding: 12px 10px 10px 10px !important;
+            }
+        }
 
         @media (max-width: 768px) {
             body { padding: 8px !important; }
@@ -493,9 +532,9 @@
                 <!-- ૨. નવું બટન: આખા સોફ્ટવેરનું 👑 ALL MASTER BACKUP -->
                 <button class="btn" onclick="downloadAllMasterBackupJSON()" style="background:#4f46e5; color:white; font-weight:700; box-shadow:0 2px 4px rgba(79,70,229,0.3);">👑 ALL MASTER BACKUP</button>
 
-                <input type="file" id="restoreFileInput" accept=".json" style="display:none;" onchange="handleRestoreJSON(event)">
-                <button class="btn btn-outline" onclick="document.getElementById('restoreFileInput').click()" style="background:#fef3c7; color:#92400e; border-color:#fde68a; font-weight:700;">📂 બેકઅપ રિસ્ટોર</button>
-                <button class="btn btn-outline" onclick="restoreFromLocalStorageBackup()" style="background:#ecfdf5; color:#065f46; border-color:#86efac; font-weight:700;" title="LocalStorage માંથી તાત્કાલિક છેલ્લો ડેટા પાછો લાવો">⚡ લોકલ રિસ્ટોર</button>
+                <input type="file" id="restoreFileInput" accept=".json" style="display:none;" onchange="handleRestoreJSON(event)">   
+                 <button type="button" id="btnBackupRestoreJSON" class="btn btn-outline" onclick="document.getElementById('restoreFileInput').click()" style="display:none; background:#fef3c7; color:#92400e; border-color:#fde68a; font-weight:700;">📂 બેકઅપ રિસ્ટોર</button>
+                <button type="button" id="btnLocalRestoreBackup" class="btn btn-outline" onclick="restoreFromLocalStorageBackup()" style="display:none; background:#ecfdf5; color:#065f46; border-color:#86efac; font-weight:700;" title="LocalStorage માંથી તાત્કાલિક છેલ્લો ડેટા પાછો લાવો">⚡ લોકલ રિસ્ટોર</button>
                 <button class="btn btn-success" onclick="exportExcel()">📑 Excel / CSV એક્સપોર્ટ</button>
                 <button class="btn btn-danger" id="clearAllBtn" onclick="clearAllData()">🗑 ડેટા ક્લિયર</button>
             </div>
@@ -6463,7 +6502,8 @@
         if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
             try { localStorage.setItem("cached_registered_admins", JSON.stringify(cloudRegisteredAdmins)); } catch(e) {}
         }
-        if (typeof renderAdminAccountsUI === "function") renderAdminAccountsUI();
+         if (typeof renderAdminAccountsUI === "function") renderAdminAccountsUI();
+        if (typeof applyBookingReportPermissions === "function") applyBookingReportPermissions();
         if (typeof window.updateLiveUsersTopButtonBadge === "function") window.updateLiveUsersTopButtonBadge();
         let liveModal = document.getElementById("yogeshLiveUsersModal");
         if (liveModal && liveModal.style.display === "flex" && typeof renderYogeshLiveUsersList === "function") {
@@ -8480,11 +8520,33 @@
         }
     }
 
+    window.canUserBackupRestore = function() {
+        if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) return true;
+        if (currentUserRole === "admin") {
+            let opName = (window.currentOperatorName || localStorage.getItem("persistentLoggedUserName") || "").trim().toLowerCase().replace(/[.#$\[\]\/]/g, '_');
+            let adm = (typeof cloudRegisteredAdmins !== "undefined" && opName) ? cloudRegisteredAdmins[opName] : null;
+            return !!(adm && adm.canRestoreBackup === true);
+        }
+        let st = (typeof staffListObj !== "undefined" && currentUserRole && staffListObj[currentUserRole]) ? staffListObj[currentUserRole] : currentStaffConfig;
+        return !!(st && st.canRestoreBackup === true);
+    };
+
+    window.canUserLocalRestore = function() {
+        if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) return true;
+        if (currentUserRole === "admin") {
+            let opName = (window.currentOperatorName || localStorage.getItem("persistentLoggedUserName") || "").trim().toLowerCase().replace(/[.#$\[\]\/]/g, '_');
+            let adm = (typeof cloudRegisteredAdmins !== "undefined" && opName) ? cloudRegisteredAdmins[opName] : null;
+            return !!(adm && adm.canLocalRestore === true);
+        }
+        let st = (typeof staffListObj !== "undefined" && currentUserRole && staffListObj[currentUserRole]) ? staffListObj[currentUserRole] : currentStaffConfig;
+        return !!(st && st.canLocalRestore === true);
+    };
+
     function applyBookingReportPermissions() {
         let isAdmin = (currentUserRole === "admin");
+        let isYogeshMain = !!(window.isMainYogeshAdmin && window.isMainYogeshAdmin());
         let canViewReport = isAdmin || (canUserViewBookingReport === true);
 
-        // છુપાવવા યોગ્ય બટનો અને કન્ટેન્ટ
         let toggleBtn = document.getElementById("btnToggleBookingSection");
         let bookingContent = document.getElementById("bookingSectionContent");
         let farmBackupBtn = document.querySelector("button[onclick='downloadFarmBackupJSON()']");
@@ -8492,7 +8554,19 @@
         let clearBtn = document.getElementById("clearAllBtn");
         let tallyBtn = document.getElementById("btnAdminTallyTop");
 
-        // તમામ A4 પ્રિન્ટ બટન્સ
+        // 🔒 📂 બેકઅપ રિસ્ટોર, ⚡ લોકલ રિસ્ટોર & 📁 ફોલ્ડર: yogesh સિવાય બધા માટે Hide (ચેકબોક્સ પરવાનગી હોય તો જ રિસ્ટોર દેખાય)
+        let restoreJsonBtn = document.getElementById("btnBackupRestoreJSON");
+        let localRestoreBtn = document.getElementById("btnLocalRestoreBackup");
+        let folderBtn = document.getElementById("yogeshFolderBtn");
+        let pendingSyncBadge = document.getElementById("yogeshPendingSyncBadge");
+
+        if (restoreJsonBtn) restoreJsonBtn.style.display = window.canUserBackupRestore() ? "inline-flex" : "none";
+        if (localRestoreBtn) localRestoreBtn.style.display = window.canUserLocalRestore() ? "inline-flex" : "none";
+        if (!isYogeshMain) {
+            if (folderBtn) folderBtn.style.display = "none";
+            if (pendingSyncBadge) pendingSyncBadge.style.display = "none";
+        }
+
         let printBtns = document.querySelectorAll("button[onclick='printBookingReportA4()']");
         printBtns.forEach(btn => btn.style.display = canViewReport ? "inline-flex" : "none");
 
@@ -8502,7 +8576,6 @@
         if (clearBtn) clearBtn.style.display = (isAdmin && canViewReport) ? "inline-flex" : "none";
         if (tallyBtn) tallyBtn.style.display = isAdmin ? "inline-flex" : "none";
 
-        // જો પરવાનગી ન હોય તો બુકિંગ કન્ટેન્ટ ૧૦૦% બંધ રહેશે
         if (!canViewReport && bookingContent) {
             bookingContent.style.display = "none";
         }
@@ -10931,6 +11004,18 @@
         });
     }
 
+    function toggleRegAdminRestorePerm(adminKey, permKey, isChecked) {
+        if (!window.isMainYogeshAdmin || !window.isMainYogeshAdmin()) {
+            alert("❌ માત્ર મેઇન એડમિન (" + (window.getMainAdminName ? window.getMainAdminName() : "yogesh") + ") જ આ પરવાનગી આપી શકે છે!");
+            renderAdminAccountsUI();
+            return;
+        }
+        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (!cloudRegisteredAdmins[adminKey]) cloudRegisteredAdmins[adminKey] = {};
+        cloudRegisteredAdmins[adminKey][permKey] = isChecked;
+        registeredAdminsRef.child(adminKey).child(permKey).set(isChecked);
+    }
+
     function renderAdminAccountsUI() {
         let box = document.getElementById("registeredAdminsList");
         if (!box) return;
@@ -10946,13 +11031,27 @@
             let safeName = String(adm.name || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
             let safePass = String(adm.pass || "").replace(/"/g, "&quot;");
             let safeJsName = String(adm.name || "").replace(/'/g, "\\'");
-            return `<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; background:#fff; border:1px solid #ddd6fe; border-radius:6px; padding:6px 10px;">
-                <span style="font-size:12.5px; font-weight:800; color:#1e1b4b;">👑 ${safeName} ${isMain ? '<small style="background:#e0e7ff; color:#3730a3; padding:1px 6px; border-radius:8px;">મેઇન એડમિન</small>' : ''}</span>
-                ${isYogesh && !isMain ? `<div style="display:flex; gap:5px; align-items:center;">
-                    <input type="text" id="regAdminPassInput_${adm.key}" class="form-control" value="${safePass}" placeholder="પાસવર્ડ" style="width:100px; padding:3px 7px; font-size:11.5px; height:28px;">
-                    <button type="button" class="btn btn-primary" onclick="saveRegisteredAdminPass('${adm.key}')" style="padding:3px 8px; font-size:11px;">💾</button>
-                    <button type="button" class="btn btn-danger" onclick="deleteRegisteredAdmin('${adm.key}', '${safeJsName}')" style="padding:3px 8px; font-size:11px;">🗑</button>
-                </div>` : `<small style="color:#64748b; font-weight:600;">${isMain ? 'સંપૂર્ણ અધિકાર' : 'રજીસ્ટર્ડ એડમિન'}</small>`}
+            let canBak = adm.canRestoreBackup === true ? "checked" : "";
+            let canLoc = adm.canLocalRestore === true ? "checked" : "";
+            return `<div style="display:flex; flex-direction:column; gap:5px; background:#fff; border:1px solid #ddd6fe; border-radius:6px; padding:7px 10px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                    <span style="font-size:12.5px; font-weight:800; color:#1e1b4b;">👑 ${safeName} ${isMain ? '<small style="background:#e0e7ff; color:#3730a3; padding:1px 6px; border-radius:8px;">મેઇન એડમિન</small>' : ''}</span>
+                    ${isYogesh && !isMain ? `<div style="display:flex; gap:5px; align-items:center;">
+                        <input type="text" id="regAdminPassInput_${adm.key}" class="form-control" value="${safePass}" placeholder="પાસવર્ડ" style="width:100px; padding:3px 7px; font-size:11.5px; height:28px;">
+                        <button type="button" class="btn btn-primary" onclick="saveRegisteredAdminPass('${adm.key}')" style="padding:3px 8px; font-size:11px;">💾</button>
+                        <button type="button" class="btn btn-danger" onclick="deleteRegisteredAdmin('${adm.key}', '${safeJsName}')" style="padding:3px 8px; font-size:11px;">🗑</button>
+                    </div>` : `<small style="color:#64748b; font-weight:600;">${isMain ? 'સંપૂર્ણ અધિકાર' : 'રજીસ્ટર્ડ એડમિન'}</small>`}
+                </div>
+                ${isYogesh && !isMain ? `<div style="display:flex; flex-wrap:wrap; gap:10px; padding-top:4px; border-top:1px dashed #e2e8f0; font-size:11.5px; font-weight:700;">
+                    <label style="cursor:pointer; display:inline-flex; align-items:center; gap:4px; color:#92400e;">
+                        <input type="checkbox" ${canBak} onchange="toggleRegAdminRestorePerm('${adm.key}', 'canRestoreBackup', this.checked)">
+                        📂 બેકઅપ રિસ્ટોર બતાવો
+                    </label>
+                    <label style="cursor:pointer; display:inline-flex; align-items:center; gap:4px; color:#065f46;">
+                        <input type="checkbox" ${canLoc} onchange="toggleRegAdminRestorePerm('${adm.key}', 'canLocalRestore', this.checked)">
+                        ⚡ લોકલ રિસ્ટોર બતાવો
+                    </label>
+                </div>` : ''}
             </div>`;
         }).join("");
     }
@@ -11063,6 +11162,17 @@
         if (!staffListObj[sId]) staffListObj[sId] = {};
         staffListObj[sId].canViewBookingReport = isChecked;
         staffPermRef.child(sId).child("canViewBookingReport").set(isChecked);
+    }  
+    function toggleStaffRestorePerm(sId, permKey, isChecked) {
+        if (!window.isMainYogeshAdmin || !window.isMainYogeshAdmin()) {
+            alert("❌ માત્ર મેઇન એડમિન (" + (window.getMainAdminName ? window.getMainAdminName() : "yogesh") + ") જ આ પરવાનગી આપી શકે છે!");
+            renderStaffPermissionsUI();
+            return;
+        }
+        if (!navigator.onLine) { alert("❌ ઇન્ટરનેટ બંધ છે!"); return; }
+        if (!staffListObj[sId]) staffListObj[sId] = {};
+        staffListObj[sId][permKey] = isChecked;
+        staffPermRef.child(sId).child(permKey).set(isChecked);
     }
     function deleteStaffUser(sId, name) {
         if (confirm(`શું તમે સ્ટાફ "${name}" ને હટાવવા માંગો છો?`)) {
@@ -11163,6 +11273,19 @@
                         </label>
                     </div>
        
+                   <!-- 📂 ⚡ બેકઅપ રિસ્ટોર & લોકલ રિસ્ટોર ચેકબોક્સ (માત્ર મેઇન એડમિન yogesh જ ચાલુ/બંધ કરી શકશે) -->
+                    ${(window.isMainYogeshAdmin && window.isMainYogeshAdmin()) ? `
+                    <div style="margin-bottom:8px; background:#fffbeb; border:1px solid #fde047; padding:6px 10px; border-radius:6px; display:flex; flex-wrap:wrap; gap:12px;">
+                        <label style="font-size:12px; font-weight:700; color:#92400e; display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+                            <input type="checkbox" ${staff.canRestoreBackup ? 'checked' : ''} onchange="toggleStaffRestorePerm('${sId}', 'canRestoreBackup', this.checked)">
+                            📂 બેકઅપ રિસ્ટોર બતાવો
+                        </label>
+                        <label style="font-size:12px; font-weight:700; color:#065f46; display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+                            <input type="checkbox" ${staff.canLocalRestore ? 'checked' : ''} onchange="toggleStaffRestorePerm('${sId}', 'canLocalRestore', this.checked)">
+                            ⚡ લોકલ રિસ્ટોર બતાવો
+                        </label>
+                    </div>` : ''}
+
                     <!-- 👷‍♂️ ૧. Worker Module View Checkbox -->
                     <div style="margin-bottom:8px; background:${staff.canViewWorkers ? '#f0fdf4' : '#f8fafc'}; border:1px solid ${staff.canViewWorkers ? '#86efac' : '#e2e8f0'}; padding:6px 10px; border-radius:6px;">
                         <label style="font-size:12px; font-weight:700; color:${staff.canViewWorkers ? '#166534' : '#64748b'}; display:flex; align-items:center; gap:6px; cursor:pointer;">
@@ -13041,9 +13164,9 @@
 
     // 📂 ૪. JSON ફાઈલમાંથી A to Z ડેટા રિસ્ટોર (ઓનલાઇન Firebase માં)
     function handleRestoreJSON(event) {
-        let role = (typeof currentUserRole !== "undefined" ? currentUserRole : sessionStorage.getItem("loggedUserRole"));
-        if (role !== 'admin') {
-            alert("❌ માત્ર Admin (માલિક) ને બેકઅપ રિસ્ટોર કરવાનો અધિકાર છે!");
+        let role = (typeof currentUserRole !== "undefined" ? currentUserRole : sessionStorage.getItem("loggedUserRole"));  
+         if (!(window.canUserBackupRestore && window.canUserBackupRestore())) {
+            alert("❌ તમારી પાસે બેકઅપ રિસ્ટોર કરવાની પરવાનગી નથી!");
             if (event && event.target) event.target.value = "";
             return;
         }
@@ -13087,8 +13210,8 @@
     // 🔄 ૫. LocalStorage બેકઅપ (`system_master_auto_backup`) માંથી ૧-ક્લિક રિસ્ટોર
     async function restoreFromLocalStorageBackup() {
         let role = (typeof currentUserRole !== "undefined" ? currentUserRole : sessionStorage.getItem("loggedUserRole"));
-        if (role !== 'admin') {
-            alert("❌ માત્ર Admin ને રિસ્ટોર કરવાનો અધિકાર છે!");
+         if (!(window.canUserLocalRestore && window.canUserLocalRestore())) {
+            alert("❌ તમારી પાસે લોકલ રિસ્ટોર કરવાની પરવાનગી નથી!");
             return;
         }
         if (!navigator.onLine) {
@@ -15609,7 +15732,7 @@
         }
     };
 
-    async function initYogeshFolderSystem() {
+     async function initYogeshFolderSystem() {
         if (!window.isMainYogeshAdmin()) {
             refreshYogeshFolderButtonUI();
             return;
@@ -15632,6 +15755,10 @@
                     window.__rawLocalStorage.set("system_master_auto_backup", JSON.stringify(folderPkg));
                     await idbSet("latestMasterBackup", folderPkg);
                 }
+            } else if (!window.__yogeshFolderPromptShown && Object.keys(cachedAllFarmBookings || {}).length === 0) {
+                // જો બ્રાઉઝર બંધ કરીને ફરી ઑફલાઇનમાં ખોલ્યું હોય અને ફોલ્ડર પરવાનગી બાકી હોય તો ૧-ક્લિકમાં લોડ કરવા બોક્સ બતાવવું
+                window.__yogeshFolderPromptShown = true;
+                setTimeout(() => { openYogeshFolderSetupModal(); }, 450);
             }
         }
 
@@ -15918,6 +16045,7 @@
         }
         if (pkg.staffPermissions) {
             staffListObj = pkg.staffPermissions;
+            window.__rawLocalStorage.set("cached_staff_list", JSON.stringify(staffListObj));
         }
 
         let bMap = pkg.allFarmBookings || {};
@@ -15955,20 +16083,37 @@
         if (pkg.adminTallyEntries) cloudTallyEntries = pkg.adminTallyEntries;
         if (pkg.adminTallyConfig) cloudTallyConfig = pkg.adminTallyConfig;
 
+        // વર્ષ, મહિનો અને ફાર્મ ડ્રોપડાઉન ક્યારેય ખાલી/ઝાંખા ન રહે તે માટે પાકું રી-લોડિંગ
         let ySel = document.getElementById("yearSelect");
+        let mSel = document.getElementById("monthSelect");
+        let fSel = document.getElementById("farmSelect");
+        if (ySel) ySel.disabled = false;
+        if (mSel) mSel.disabled = false;
+        if (fSel) fSel.disabled = false;
+
         if (ySel && ySel.options.length === 0 && typeof populateYears === "function") {
             populateYears();
+        }
+        if ((ySel && !ySel.value) || (mSel && mSel.value === "")) {
             if (typeof goToToday === "function") goToToday();
         }
 
-        if (pkg.farms && Object.keys(pkg.farms).length > 0) {
-            localStorage.setItem("cached_farms", JSON.stringify(pkg.farms));
-            if (!currentFarmId && pkg.currentFarmId && (pkg.currentFarmId === "ALL" || pkg.farms[pkg.currentFarmId])) {
+        let farmsToApply = (pkg.farms && Object.keys(pkg.farms).length > 0) ? pkg.farms : null;
+        if (!farmsToApply) {
+            try {
+                let rawFarms = window.__rawLocalStorage.get("cached_farms");
+                if (rawFarms) farmsToApply = JSON.parse(rawFarms);
+            } catch(e) {}
+        }
+
+        if (farmsToApply && Object.keys(farmsToApply).length > 0) {
+            window.__rawLocalStorage.set("cached_farms", JSON.stringify(farmsToApply));
+            if (!currentFarmId && pkg.currentFarmId && (pkg.currentFarmId === "ALL" || farmsToApply[pkg.currentFarmId])) {
                 currentFarmId = pkg.currentFarmId;
                 window.currentFarmId = currentFarmId;
             }
             if (typeof populateFarmDropdownUI === "function") {
-                populateFarmDropdownUI(pkg.farms);
+                populateFarmDropdownUI(farmsToApply);
             }
         } else if (!currentFarmId && pkg.currentFarmId) {
             currentFarmId = pkg.currentFarmId;
@@ -15979,6 +16124,8 @@
 
         if (typeof updateExpenseCategoryDropdowns === "function") updateExpenseCategoryDropdowns();
         if (typeof populateExpenseFarmDropdowns === "function") populateExpenseFarmDropdowns();
+        if (typeof populateOutwardFarmDropdowns === "function") populateOutwardFarmDropdowns();
+        if (typeof populatePartyFarmFilterDropdown === "function") populatePartyFarmFilterDropdown();
         if (typeof renderExpensesTable === "function") renderExpensesTable();
         if (typeof renderCapitalTable === "function") renderCapitalTable();
         if (typeof renderRojmelData === "function") renderRojmelData();
