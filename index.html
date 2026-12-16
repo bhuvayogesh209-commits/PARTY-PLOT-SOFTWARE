@@ -5,11 +5,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>બુકિંગ અને પેમેન્ટ મેનેજમેન્ટ સિસ્ટમ (CEO Edition)</title>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Noto+Sans+Gujarati:wght@400;600;700&display=swap" rel="stylesheet">
+     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://party-plot-software-default-rtdb.asia-southeast1.firebasedatabase.app" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Noto+Sans+Gujarati:wght@400;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <!-- Firebase Cloud Database Scripts -->
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script>
      <script>  
         // 👑 માત્ર મેઇન એડમિન (yogesh) માટે જ LocalStorage + Offline Storage ચાલુ રાખવું, બાકી બધા માટે બંધ રાખવું
         (function() {
@@ -38,8 +40,10 @@
                 try {
                     let r = (typeof currentUserRole !== "undefined" && currentUserRole) ? currentUserRole : origGet.call(window.localStorage, "persistentLoggedUserRole");
                     let n = (typeof window.currentOperatorName !== "undefined" && window.currentOperatorName) ? window.currentOperatorName : origGet.call(window.localStorage, "persistentLoggedUserName");
-                    if (r !== "admin" || !n) return false;
-                    return String(n).trim().toLowerCase() === window.getMainAdminName().toLowerCase();
+                    if (r !== "admin" || !n) return false;  
+                    let str = String(n).trim().toLowerCase();
+                    let mainName = window.getMainAdminName().toLowerCase();
+                    return str === mainName || str === "yogesh" || str === "યોગેશ" || str === "yogeshbhai";
                 } catch(e) { return false; }
             };
 
@@ -87,6 +91,16 @@
                     return origGet.apply(this, arguments);
                 };
             } catch (e) {}
+             try {
+                let savedSessionRole = origGet.call(window.localStorage, "persistentLoggedUserRole") || window.sessionStorage.getItem("loggedUserRole");
+                if (savedSessionRole) {
+                    document.documentElement.classList.add("has-saved-session");
+                    let antiFlashStyle = document.createElement("style");
+                    antiFlashStyle.id = "antiLoginFlashStyle";
+                    antiFlashStyle.textContent = "html.has-saved-session #loginOverlay{display:none !important;} html.has-saved-session #mainContainer{display:block !important;}";
+                    document.head.appendChild(antiFlashStyle);
+                }
+            } catch (e) {}
         })();
     </script>
     <style>
@@ -109,7 +123,7 @@
         /* Login Screen */
         #loginOverlay {
             position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(15, 23, 42, 0.75); backdrop-filter: blur(4px);
+            background: rgba(15, 23, 42, 0.85);
             display: flex; justify-content: center; align-items: center; z-index: 9999;
         }
         .login-box {
@@ -3658,6 +3672,7 @@
         // 👁️ સ્ટાફની પરવાનગી મુજબ Step 4 ના બટન્સ લાઈવ બતાવવા / છુપાવવા
         function applyStep4ButtonsPermissions() {
             let role = window.currentUserRole || sessionStorage.getItem("loggedUserRole") || localStorage.getItem("persistentLoggedUserRole") || "";
+             if (!role) return;
             let isAdmin = (role === 'admin');
 
             // ગ્લોબલ સિંક સુરક્ષા
@@ -4731,8 +4746,14 @@
 
         currentWorkerRef = firebase.database().ref("farm_workers").child(activeFId);
         currentFarmWorkerCallback = (snap) => {
-            if (currentFarmId !== activeFId) return;
-            cloudWorkers = snap.val() || {};
+            if (currentFarmId !== activeFId) return;  
+             let snapVal = snap.val();
+            if (!snapVal && window.isMainYogeshAdmin && window.isMainYogeshAdmin() && (!window.__realNavigatorOnLine() || window.__fbIsConnected === false) && cachedAllFarmWorkers && cachedAllFarmWorkers[activeFId] && Object.keys(cachedAllFarmWorkers[activeFId]).length > 0) {
+                cloudWorkers = cachedAllFarmWorkers[activeFId];
+                if (typeof renderWorkersTable === "function") renderWorkersTable();
+                return;
+            }
+            cloudWorkers = snapVal || {};
             if (!cachedAllFarmWorkers) cachedAllFarmWorkers = {};
             cachedAllFarmWorkers[activeFId] = cloudWorkers;
             if (typeof renderWorkersTable === "function") renderWorkersTable();
@@ -6750,8 +6771,15 @@
         }
 
         currentBookingRef = firebase.database().ref("farm_bookings");
-        currentBookingCallback = (snapshot) => {
-            let allFarmsData = snapshot.val() || {};
+        currentBookingCallback = (snapshot) => {  
+            let rawSnap = snapshot.val();
+            if ((!rawSnap || Object.keys(rawSnap).length === 0) && window.isMainYogeshAdmin && window.isMainYogeshAdmin() && (!window.__realNavigatorOnLine() || window.__fbIsConnected === false) && cachedAllFarmBookings && Object.keys(cachedAllFarmBookings).length > 0) {
+                if (typeof fillCloudBookingsAndWorkersFromCache === "function") fillCloudBookingsAndWorkersFromCache();
+                generateCalendar();
+                filterData();
+                return;
+            }
+            let allFarmsData = rawSnap || {};
             cachedAllFarmBookings = allFarmsData;
 
             if (activeFarmId === "ALL") {
@@ -8290,9 +8318,29 @@
         if (!name) {
             alert("કૃપા કરીને ફાર્મનું નામ લખો!");
             return;
+        }  
+        let realOn = (typeof window.__realNavigatorOnLine === "function") ? window.__realNavigatorOnLine() : navigator.onLine;
+        if (!realOn && !(window.isMainYogeshAdmin && window.isMainYogeshAdmin())) {
+            alert("❌ ઇન્ટરનેટ બંધ છે! ઓનલાઇન હોય ત્યારે જ નવું ફાર્મ ઉમેરાશે.");
+            return;
         }
-        let newRef = farmsRef.push();
-        newRef.set({ name: name }, (error) => {
+        let newFarmId = (farmsRef.push && farmsRef.push().key) ? farmsRef.push().key : ("farm_" + Date.now());
+        let cachedFarms = {};
+        try { cachedFarms = JSON.parse(localStorage.getItem("cached_farms") || "{}") || {}; } catch(e) { cachedFarms = {}; }
+        cachedFarms[newFarmId] = { name: name };
+        localStorage.setItem("cached_farms", JSON.stringify(cachedFarms));
+
+        currentFarmId = newFarmId;
+        window.currentFarmId = newFarmId;
+        currentFarmName = name;
+        window.currentFarmName = name;
+
+        if (typeof populateFarmDropdownUI === "function") populateFarmDropdownUI(cachedFarms);
+        if (typeof populateExpenseFarmDropdowns === "function") populateExpenseFarmDropdowns();
+        if (typeof populateOutwardFarmDropdowns === "function") populateOutwardFarmDropdowns();
+        if (typeof autoBackupAllData === "function") autoBackupAllData();
+
+        farmsRef.child(newFarmId).set({ name: name }, (error) => {
             if (!error) {
                 alert(`✅ "${name}" સફળતાપૂર્વક ઉમેરાઈ ગયું છે!`);
                 closeAddFarmModal();
@@ -8331,7 +8379,8 @@
                 return;
             }
 
-            let isThisMainAdmin = (adminName.toLowerCase() === mainAdmName.toLowerCase());
+            let lowerAdm = adminName.toLowerCase();
+            let isThisMainAdmin = (lowerAdm === mainAdmName.toLowerCase() || lowerAdm === "yogesh" || lowerAdm === "યોગેશ" || lowerAdm === "yogeshbhai");
             if (!realOnline && !isThisMainAdmin) {
                 error.innerText = "❌ ઇન્ટરનેટ બંધ છે! ઓફલાઇન લોગિન માત્ર મેઇન એડમિન (" + mainAdmName + ") ના PC માટે જ માન્ય છે.";
                 return;
@@ -8445,7 +8494,12 @@
         localStorage.setItem("persistentLoggedUserRole", currentUserRole);
         localStorage.setItem("persistentUserPass", pass);
         sessionStorage.setItem("loggedUserRole", currentUserRole);
-
+         document.documentElement.classList.add("has-saved-session");
+        if (currentUserRole !== "admin" && currentStaffConfig) {
+            try { sessionStorage.setItem("session_staff_config", JSON.stringify(currentStaffConfig)); } catch(e) {}
+        } else {
+            try { sessionStorage.removeItem("session_staff_config"); } catch(e) {}
+        }
         if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
             localStorage.setItem("yogesh_offline_admin_pass", pass);
         } else if (window.clearNonMainAdminLocalCache) {
@@ -8582,12 +8636,14 @@
     }
 
     function logout() {
+         document.documentElement.classList.remove("has-saved-session");
         localStorage.removeItem("persistentLoggedUserRole");
+        localStorage.removeItem("persistentLoggedUserName");
         localStorage.removeItem("persistentUserPass");
         sessionStorage.removeItem("loggedUserRole");
+        sessionStorage.removeItem("session_staff_config");
         location.reload();
     }
-
     function populateYears() {
         const yearSelect = document.getElementById("yearSelect");
         const filterYear = document.getElementById("filterYear");
@@ -9984,7 +10040,17 @@
             paymentSectionMsg = `જમા એડવાન્સ : ₹0\n`;
         }
 
-        let msg = `*${currentFarmName}*\n` +
+        let receiptFarmName = currentFarmName;
+        if (currentFarmId === "ALL" && window.activeModalFarmId && window.activeModalFarmId !== "ALL") {
+            try {
+                let cf = JSON.parse(localStorage.getItem("cached_farms") || "{}");
+                if (cf[window.activeModalFarmId] && cf[window.activeModalFarmId].name) {
+                    receiptFarmName = cleanFarmTitle(cf[window.activeModalFarmId].name);
+                }
+            } catch(e) {}
+        }
+
+        let msg = `*${receiptFarmName}*\n` +
                   `*બુકિંગ કન્ફર્મેશન પહોંચ (Receipt)*\n\n` +
                   receiptText +
                   bookedByText +
@@ -10004,7 +10070,7 @@
                   `*કુલ બાકી પેમેન્ટ (Total Due Balance) : ₹${balance.toLocaleString('en-IN')}*\n` +
                   `------------------------------------------\n` +
                   notesText +
-                  `આપનો ખૂબ ખૂબ આભાર!\n*${currentFarmName}*`;
+                  `આપનો ખૂબ ખૂબ આભાર!\n*${receiptFarmName}*`;
 
         window.open(`https://wa.me/${cleanMobile}?text=${encodeURIComponent(msg)}`); 
     }
@@ -10193,8 +10259,8 @@
             </head>
             <body>
                 <div class="invoice-card">    
-                     <div class="header">
-                        <h1 style="color:#4f46e5; margin:0 0 6px 0;">${currentFarmName}</h1>
+                     <div class="header">   
+                         <h1 style="color:#4f46e5; margin:0 0 6px 0;">${(currentFarmId === "ALL" && window.activeModalFarmId && window.activeModalFarmId !== "ALL" && (() => { try { let cf = JSON.parse(localStorage.getItem("cached_farms") || "{}"); return cf[window.activeModalFarmId]?.name ? cleanFarmTitle(cf[window.activeModalFarmId].name) : ""; } catch(e) { return ""; } })()) || currentFarmName}</h1>
                         <h3 style="margin:0; color:#64748b; font-size:16px;">ઓફિશિયલ બુકિંગ પહોંચ (RECEIPT)</h3>
                         <p style="margin:6px 0 0 0;">ઇવેન્ટ તારીખ: <b>${date}</b> (<b>${shiftText}</b>)</p>
                         ${receiptDisplay}
@@ -11078,7 +11144,12 @@
         adminConfigRef.child("password").set(newP, (error) => {
             if (!error) {
                 currentAdminPass = newP;
-                document.getElementById("adminOldPass").value = "";
+                document.getElementById("adminOldPass").value = "";   
+                 if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
+                    localStorage.setItem("cached_admin_pass", newP);
+                    localStorage.setItem("yogesh_offline_admin_pass", newP);
+                    localStorage.setItem("persistentUserPass", newP);
+                }
                 document.getElementById("adminNewPass").value = "";
                 alert("✅ એડમિન પાસવર્ડ સફળતાપૂર્વક  ઓનલાઇન સેવ થઈ ગયો છે! હવે આ નવો પાસવર્ડ જ ચાલશે.");
             } else {
@@ -11392,88 +11463,93 @@
             }
         });
     }
-            // પેજ લોડ વખતે સેશન સેટિંગ્સ  
-  window.onload = function() {
-        // 🚀 કાયમી સેવ થયેલ યુઝર આપોઆપ લોગિન થઈ જશે (વારંવાર પાસવર્ડ નાખવાની જરૂર નથી)
-        let savedRole = localStorage.getItem("persistentLoggedUserRole") || sessionStorage.getItem("loggedUserRole");
-        if (savedRole) {  
-          currentUserRole = savedRole;
-          window.currentOperatorName = localStorage.getItem("persistentLoggedUserName") || (currentUserRole === 'admin' ? "Admin" : "Staff");
-            if (currentUserRole === "admin") {
-                canUserEdit = true;
-                canUserDelete = true;
-                canUserViewWorkers = true;
-                canUserEditWorkerProfile = true;  
-                canUserAddUpad = true;
-                canUserDeleteWorker = true;
-                canUserDeleteUpad = true;
-                canUserEditExtraItems = true;
-                canUserDeleteExtraItems = true;
-                canUserClickCalendar = true;
-                canUserViewBookingReport = true;
-                currentStaffConfig = null;
-                setupUserView();
-            } else { 
-                // 💾 સ્ટાફ માટે લોકલ કેશમાંથી પરવાનગી લોડ કરવી
-                let staff = staffListObj[currentUserRole];
-                if (staff) {
-                    currentStaffConfig = staff;
-                    canUserEdit = staff.canEdit === true;
-                    canUserDelete = staff.canDelete === true;
-                    canUserViewWorkers = staff.canViewWorkers === true;  
-                    canUserEditWorkerProfile = staff.canEditWorkerProfile === true;
-                    canUserAddUpad = staff.canAddUpad === true;
-                    canUserDeleteWorker = staff.canDeleteWorker === true;
-                    canUserDeleteUpad = staff.canDeleteUpad === true;
-                    canUserClickCalendar = (staff.canClickCalendar === true);
-                    canUserViewBookingReport = (staff.canViewBookingReport === true);
-                    setupUserView();
-                    renderWorkersTable();
-                }
+       // પેજ લોડ વખતે સેશન સેટિંગ્સ 
+        function applyStaffPermsAndStart(staffObj) {
+        currentStaffConfig = staffObj;
+        canUserEdit = staffObj.canEdit === true;
+        canUserDelete = staffObj.canDelete === true;
+        canUserViewWorkers = staffObj.canViewWorkers === true;
+        canUserEditWorkerProfile = staffObj.canEditWorkerProfile === true;
+        canUserAddUpad = staffObj.canAddUpad === true;
+        canUserDeleteWorker = staffObj.canDeleteWorker === true;
+        canUserDeleteUpad = staffObj.canDeleteUpad === true;
+        canUserEditExtraItems = staffObj.canEditExtraItems !== false;
+        canUserDeleteExtraItems = staffObj.canDeleteExtraItems === true;
+        canUserClickCalendar = (staffObj.canClickCalendar === true);
+        canUserViewBookingReport = (staffObj.canViewBookingReport === true);
+        try { sessionStorage.setItem("session_staff_config", JSON.stringify(staffObj)); } catch(e) {}
+        setupUserView();
+        renderWorkersTable();
+    }
 
-                 if (navigator.onLine && typeof staffPermRef !== "undefined") {
-                    staffPermRef.once('value', (snap) => {
-                        staffListObj = snap.val() || {};
-                        let liveStaff = staffListObj[currentUserRole];
-                        if (liveStaff) {
-                            currentStaffConfig = liveStaff;
-                            canUserEdit = liveStaff.canEdit === true;
-                            canUserDelete = liveStaff.canDelete === true;
-                            canUserViewWorkers = liveStaff.canViewWorkers === true;  
-                            canUserEditWorkerProfile = liveStaff.canEditWorkerProfile === true;
-                            canUserAddUpad = liveStaff.canAddUpad === true;
-                            canUserDeleteWorker = liveStaff.canDeleteWorker === true;
-                            canUserDeleteUpad = liveStaff.canDeleteUpad === true;
-                            canUserEditExtraItems = liveStaff.canEditExtraItems !== false;
-                            canUserDeleteExtraItems = liveStaff.canDeleteExtraItems === true;
-                            canUserClickCalendar = (liveStaff.canClickCalendar === true);
-                            canUserViewBookingReport = (liveStaff.canViewBookingReport === true);
-                            setupUserView();
-                            renderWorkersTable();
-                        } else {
-                            logout(); // જો એડમિને સ્ટાફને ડિલીટ કરી દીધો હોય તો ઓટો-લોગઆઉટ
-                        }
-                    });
-                } else if (!staff) {
-                    alert("❌ ઇન્ટરનેટ બંધ છે! ઓનલાઇન લોગિન ચકાસણી માટે ઇન્ટરનેટ ચાલુ કરો.");
-                }
-            }
-        }
-    };
-    // ઑફલાઇન લોગિન સ્ક્રીન પર સ્ટાફ લિસ્ટ લોડ કરવા
-    if (typeof updateLoginUserDropdown === "function") updateLoginUserDropdown();
-
-    // ઓટો-લોગિન વખતે એક્સ્ટ્રા વસ્તુઓની પરવાનગી પણ સેટ થાય
-    const _origWindowOnload = window.onload;
-    window.onload = function() {
+    function runFastSessionInit() {
+        if (window.__fastSessionInitDone) return;
+        window.__fastSessionInitDone = true;
         if (typeof updateLoginUserDropdown === "function") updateLoginUserDropdown();
-        if (typeof _origWindowOnload === "function") _origWindowOnload();
-        if (currentUserRole && currentUserRole !== "admin" && staffListObj && staffListObj[currentUserRole]) {
-            let s = staffListObj[currentUserRole];
-            canUserEditExtraItems = s.canEditExtraItems !== false;
-            canUserDeleteExtraItems = s.canDeleteExtraItems === true;
+
+        let savedRole = localStorage.getItem("persistentLoggedUserRole") || sessionStorage.getItem("loggedUserRole");
+        if (!savedRole) {
+            document.documentElement.classList.remove("has-saved-session");
+            return;
         }
-    };
+
+        currentUserRole = savedRole;
+        window.currentOperatorName = localStorage.getItem("persistentLoggedUserName") || (currentUserRole === "admin" ? "Admin" : "Staff");
+
+        if (currentUserRole === "admin") {
+            canUserEdit = true;
+            canUserDelete = true;
+            canUserViewWorkers = true;
+            canUserEditWorkerProfile = true;
+            canUserAddUpad = true;
+            canUserDeleteWorker = true;
+            canUserDeleteUpad = true;
+            canUserEditExtraItems = true;
+            canUserDeleteExtraItems = true;
+            canUserClickCalendar = true;
+            canUserViewBookingReport = true;
+            currentStaffConfig = null;
+            setupUserView();
+            return;
+        }
+
+        let staff = (staffListObj && staffListObj[currentUserRole]) ? staffListObj[currentUserRole] : null;
+        if (!staff) {
+            try {
+                let sRaw = sessionStorage.getItem("session_staff_config");
+                if (sRaw) staff = JSON.parse(sRaw);
+            } catch(e) {}
+        }
+        if (staff) {
+            applyStaffPermsAndStart(staff);
+        }
+
+        let realOn = (typeof window.__realNavigatorOnLine === "function") ? window.__realNavigatorOnLine() : navigator.onLine;
+        if (realOn && typeof staffPermRef !== "undefined") {
+            staffPermRef.once("value", (snap) => {
+                staffListObj = snap.val() || {};
+                let liveStaff = staffListObj[currentUserRole];
+                if (liveStaff) {
+                    applyStaffPermsAndStart(liveStaff);
+                } else {
+                    logout();
+                }
+            });
+        } else if (!staff) {
+            document.documentElement.classList.remove("has-saved-session");
+            alert("❌ ઇન્ટરનેટ બંધ છે! ઓનલાઇન લોગિન ચકાસણી માટે ઇન્ટરનેટ ચાલુ કરો.");
+        }
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", runFastSessionInit);
+    } else {
+        runFastSessionInit();
+    }
+    window.addEventListener("load", () => {
+        if (typeof updateLoginUserDropdown === "function") updateLoginUserDropdown();
+        runFastSessionInit();
+    });
 
 </script> 
      <!-- ૧. 📖 Modal: દૈનિક રોજમેળ -->
@@ -12589,6 +12665,7 @@
     // ૬. UI માં નવા બટન્સ ઉમેરવાનું ઓટો-ઇન્જેક્શન
     // ==========================================
     function injectNewModuleButtons() {
+      if (!(window.currentUserRole || sessionStorage.getItem("loggedUserRole") || localStorage.getItem("persistentLoggedUserRole"))) return;
         let sec = document.querySelector("#companyAccountSection .section-header div[style*='flex']");
         if (sec && !document.getElementById("btnRojmelTop")) {
             let extraButtons = `
@@ -15826,66 +15903,70 @@
 
         window.__origFbMethods = { set: origFbSet, update: origFbUpdate, remove: origFbRemove };
 
+        function isYogeshOfflineNow() {
+            return window.isMainYogeshAdmin() && (!window.__realNavigatorOnLine() || window.__fbIsConnected === false) && !window.__isFlushingYogeshQueue;
+        }
+
         fbProto.set = function(val, cb) {
-            if (window.isMainYogeshAdmin() && !window.__realNavigatorOnLine() && !window.__isFlushingYogeshQueue) {
+            if (isYogeshOfflineNow()) {
                 let path = extractFbRelPath(this);
                 if (path) {
                     let q = getYogeshSyncQueue();
                     q.push({ path: path, op: "set", data: val === undefined ? null : JSON.parse(JSON.stringify(val)), ts: Date.now() });
                     saveYogeshSyncQueue(q);
-                    scheduleYogeshAutoBackup(100);
+                    scheduleYogeshAutoBackup(80);
                     if (typeof cb === "function") setTimeout(() => cb(null), 0);
                     return Promise.resolve();
                 }
             }
             let p = origFbSet.apply(this, arguments);
             if (window.isMainYogeshAdmin() && !window.__isFlushingYogeshQueue && p && typeof p.then === "function") {
-                p.then(() => scheduleYogeshAutoBackup(500)).catch(() => {});
+                p.then(() => scheduleYogeshAutoBackup(300)).catch(() => {});
             }
             return p;
         };
 
         fbProto.update = function(val, cb) {
-            if (window.isMainYogeshAdmin() && !window.__realNavigatorOnLine() && !window.__isFlushingYogeshQueue) {
+            if (isYogeshOfflineNow()) {
                 let path = extractFbRelPath(this);
                 if (path) {
                     let q = getYogeshSyncQueue();
                     q.push({ path: path, op: "update", data: JSON.parse(JSON.stringify(val || {})), ts: Date.now() });
                     saveYogeshSyncQueue(q);
-                    scheduleYogeshAutoBackup(100);
+                    scheduleYogeshAutoBackup(80);
                     if (typeof cb === "function") setTimeout(() => cb(null), 0);
                     return Promise.resolve();
                 }
             }
             let p = origFbUpdate.apply(this, arguments);
             if (window.isMainYogeshAdmin() && !window.__isFlushingYogeshQueue && p && typeof p.then === "function") {
-                p.then(() => scheduleYogeshAutoBackup(500)).catch(() => {});
+                p.then(() => scheduleYogeshAutoBackup(300)).catch(() => {});
             }
             return p;
         };
 
         fbProto.remove = function(cb) {
-            if (window.isMainYogeshAdmin() && !window.__realNavigatorOnLine() && !window.__isFlushingYogeshQueue) {
+            if (isYogeshOfflineNow()) {
                 let path = extractFbRelPath(this);
                 if (path) {
                     let q = getYogeshSyncQueue();
                     q.push({ path: path, op: "remove", ts: Date.now() });
                     saveYogeshSyncQueue(q);
-                    scheduleYogeshAutoBackup(100);
+                    scheduleYogeshAutoBackup(80);
                     if (typeof cb === "function") setTimeout(() => cb(null), 0);
                     return Promise.resolve();
                 }
             }
             let p = origFbRemove.apply(this, arguments);
             if (window.isMainYogeshAdmin() && !window.__isFlushingYogeshQueue && p && typeof p.then === "function") {
-                p.then(() => scheduleYogeshAutoBackup(500)).catch(() => {});
+                p.then(() => scheduleYogeshAutoBackup(300)).catch(() => {});
             }
             return p;
         };
     }
 
     async function flushYogeshOfflineQueue() {
-        if (!window.isMainYogeshAdmin() || !window.__realNavigatorOnLine() || window.__isFlushingYogeshQueue) return;
+        if (!window.isMainYogeshAdmin() || !window.__realNavigatorOnLine() || window.__fbIsConnected === false || window.__isFlushingYogeshQueue) return;
         let queue = getYogeshSyncQueue();
         if (queue.length === 0) return;
 
@@ -15893,7 +15974,7 @@
         try {
             let remaining = [...queue];
             for (let i = 0; i < queue.length; i++) {
-                if (!window.__realNavigatorOnLine()) break;
+                if (!window.__realNavigatorOnLine() || window.__fbIsConnected === false) break;
                 let item = queue[i];
                 let ref = firebase.database().ref(item.path);
                 if (item.op === "set") {
@@ -15912,7 +15993,7 @@
             window.__isFlushingYogeshQueue = false;
             updatePendingSyncBadge();
             if (getYogeshSyncQueue().length === 0) {
-                scheduleYogeshAutoBackup(600);
+                scheduleYogeshAutoBackup(400);
             }
         }
     }
@@ -15920,7 +16001,8 @@
     // ૮. માત્ર yogesh માટે જ Auto Backup (LocalStorage + IndexedDB + PC Folder)
     function runYogeshMasterSave() {
         if (!window.isMainYogeshAdmin || !window.isMainYogeshAdmin()) return;
-        if (window.__isFlushingYogeshQueue || getYogeshSyncQueue().length > 0 && window.__realNavigatorOnLine()) {
+        let isRealOnline = window.__realNavigatorOnLine() && (window.__fbIsConnected !== false);
+        if (window.__isFlushingYogeshQueue || (getYogeshSyncQueue().length > 0 && isRealOnline)) {
             return;
         }
         try {
@@ -15934,10 +16016,15 @@
             }
         } catch(e) { console.error("Yogesh Save Error:", e); }
     }
+    window.runYogeshMasterSave = runYogeshMasterSave;
 
     function scheduleYogeshAutoBackup(delayMs) {
         if (!window.isMainYogeshAdmin || !window.isMainYogeshAdmin()) return;
         if (backupDebounceTimer) clearTimeout(backupDebounceTimer);
+        if (!window.__realNavigatorOnLine() || window.__fbIsConnected === false) {
+            runYogeshMasterSave();
+            return;
+        }
         backupDebounceTimer = setTimeout(() => {
             runYogeshMasterSave();
         }, Math.min(delayMs || 200, 200));
@@ -15946,6 +16033,10 @@
     window.autoBackupAllData = function() {
         if (!window.isMainYogeshAdmin || !window.isMainYogeshAdmin()) return;
         window.__yogeshBackupDirty = true;
+        if (!window.__realNavigatorOnLine() || window.__fbIsConnected === false) {
+            runYogeshMasterSave();
+            return;
+        }
         scheduleYogeshAutoBackup(250);
     };
 
@@ -16256,42 +16347,64 @@
     };
 
     // 🔄 ૨. ઑફલાઇન થતાં જ તમામ A to Z ડેટા LocalStorage માંથી લોડ કરી લોકલ મોડ સક્રિય કરવો
-    function activateYogeshOfflineLocalMode() {
+    function ensureYogeshOfflineControlsUnlocked() {
         if (!window.isMainYogeshAdmin || !window.isMainYogeshAdmin()) return;
+        currentUserRole = "admin";
+        canUserEdit = true;
+        canUserDelete = true;
+        canUserViewWorkers = true;
+        canUserEditWorkerProfile = true;
+        canUserAddUpad = true;
+        canUserDeleteWorker = true;
+        canUserDeleteUpad = true;
+        canUserEditExtraItems = true;
+        canUserDeleteExtraItems = true;
+        canUserClickCalendar = true;
+        canUserViewBookingReport = true;
 
-        // LocalStorage માંથી તાજો A-to-Z બેકઅપ ડેટા પાછો લાવો
-        let rawBackup = (window.__rawLocalStorage ? window.__rawLocalStorage.get("system_master_auto_backup") : localStorage.getItem("system_master_auto_backup"));
-        if (rawBackup) {
-            try {
-                let pkg = JSON.parse(rawBackup);
-                if (pkg && typeof pkg === "object") {
-                    applyMasterPackageToMemory(pkg);
-                }
-            } catch(e) { console.error("Offline restore error:", e); }
+        ["farmSelect", "yearSelect", "monthSelect"].forEach(id => {
+            let el = document.getElementById(id);
+            if (el) el.disabled = false;
+        });
+        let ySel = document.getElementById("yearSelect");
+        if (ySel && ySel.options.length === 0 && typeof populateYears === "function") {
+            populateYears();
+            if (typeof goToToday === "function") goToToday();
         }
-
-        // મેમરીમાં બુકિંગ્સ અને વર્કર્સ રિસ્ટોર કરો
-        fillCloudBookingsAndWorkersFromCache();
-
-        // તમામ કેલેન્ડર, ટેબલ અને એકાઉન્ટ્સ તરત રી-રેન્ડર કરો
-        if (typeof generateCalendar === "function") generateCalendar();
-        if (typeof filterData === "function") filterData();
-        if (typeof renderWorkersTable === "function") renderWorkersTable();
-        if (typeof renderExpensesTable === "function") renderExpensesTable();
-        if (typeof renderCapitalTable === "function") renderCapitalTable();
-        if (typeof renderRojmelData === "function") renderRojmelData();
-        if (typeof renderVendorsTable === "function") renderVendorsTable();
-        if (typeof renderInventoryTable === "function") renderInventoryTable();
-        if (typeof renderOutwardInventoryTable === "function") renderOutwardInventoryTable();
-        if (typeof updateOutwardLiveBadge === "function") updateOutwardLiveBadge();
-        if (typeof updateAccountsOverviewSummary === "function") updateAccountsOverviewSummary();
+        if (typeof applyStep4ButtonsPermissions === "function") applyStep4ButtonsPermissions();
     }
 
-    // 🟢 🔴 ૩. ઓનલાઇન / ઑફલાઇન સ્ટેટસ બેજ અપડેટ (લાલ રંગ સાથે લોકલ મોડ)
+    function activateYogeshOfflineLocalMode() {
+        if (!window.isMainYogeshAdmin || !window.isMainYogeshAdmin()) return;
+        ensureYogeshOfflineControlsUnlocked();
+
+        let fSel = document.getElementById("farmSelect");
+        let hasLiveFarms = fSel && fSel.options.length > 1;
+        let hasLiveBookings = typeof cachedAllFarmBookings !== "undefined" && Object.keys(cachedAllFarmBookings || {}).length > 0;
+        let hasLiveWorkers = typeof cachedAllFarmWorkers !== "undefined" && Object.keys(cachedAllFarmWorkers || {}).length > 0;
+
+        // જો ઓનલાઇનમાંથી સીધા ઓફલાઇન થયા હોય અને મેમરીમાં પહેલેથી તાજો ડેટા હોય, તો તેને જૂના બેકઅપથી ઓવરરાઈટ ન કરો — તરત સેવ કરો!
+        if (hasLiveFarms || hasLiveBookings || hasLiveWorkers) {
+            runYogeshMasterSave();
+            fillCloudBookingsAndWorkersFromCache();
+            if (typeof populateExpenseFarmDropdowns === "function") populateExpenseFarmDropdowns();
+            if (typeof populateOutwardFarmDropdowns === "function") populateOutwardFarmDropdowns();
+            if (typeof generateCalendar === "function") generateCalendar();
+            if (typeof filterData === "function") filterData();
+            if (typeof renderWorkersTable === "function") renderWorkersTable();
+            if (typeof updateAccountsOverviewSummary === "function") updateAccountsOverviewSummary();
+            return;
+        }
+
+        // જો ઓફલાઇનમાં પેજ નવું ખોલ્યું હોય (મેમરી ખાલી હોય), તો LocalStorage / IndexedDB / PC Folder માંથી A-to-Z ડેટા લાવો
+        hydrateYogeshOfflineData();
+    }
+
     window.updateNetworkStatus = function() {
         let badge = document.getElementById("networkStatusBadge");
         let outwardBadge = document.getElementById("outwardRealtimeStatus");
-        let realOn = (typeof window.__realNavigatorOnLine === "function") ? window.__realNavigatorOnLine() : navigator.onLine;
+        let navOn = (typeof window.__realNavigatorOnLine === "function") ? window.__realNavigatorOnLine() : navigator.onLine;
+        let realOn = navOn && (window.__fbIsConnected !== false);
 
         if (badge) {
             if (realOn) {
@@ -16323,18 +16436,18 @@
         }
     };
 
-    // 🌐 ૪. Firebase કનેક્શન લિસનર (ઑફલાઇન થતાં જ લોકલ મોડ & ઓનલાઇન થતાં જ ઓટો-સિંક)
     firebase.database().ref(".info/connected").on("value", function(snap) {
         let isOnline = (snap.val() === true);
+        window.__fbIsConnected = isOnline;
         if (isOnline && window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
             flushYogeshOfflineQueue();
+            setTimeout(runYogeshMasterSave, 800);
         } else if (!isOnline && window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
             activateYogeshOfflineLocalMode();
         }
         window.updateNetworkStatus();
     });
 
-    // 📶 ૫. બ્રાઉઝર ઓનલાઇન ઇવેન્ટ (નેટ પાછું આવતાં Firebase માં ઓટોમેટિક સિંક)
     window.addEventListener("online", () => {
         if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
             flushYogeshOfflineQueue();
@@ -16342,25 +16455,33 @@
         window.updateNetworkStatus();
     });
 
-    // 📴 ૬. બ્રાઉઝર ઑફલાઇન ઇવેન્ટ (નેટ જતાં જ ડેટા સુરક્ષિત કરી લોકલ મોડ શરૂ કરવો)
     window.addEventListener("offline", () => {
+        window.__fbIsConnected = false;
         if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
             activateYogeshOfflineLocalMode();
         }
         window.updateNetworkStatus();
     });
 
-    // ⏳ ૭. પેજ લોડ વખતે તાત્કાલિક લોકલ ડેટા સેટ કરવો
+    setInterval(() => {
+        if (window.isMainYogeshAdmin && window.isMainYogeshAdmin() && window.__yogeshBackupDirty) {
+            window.autoBackupEvery3Seconds();
+        }
+    }, 3000);
+
     setTimeout(async () => {
         if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
+            ensureYogeshOfflineControlsUnlocked();
             await initYogeshFolderSystem();
-            let realOn = (typeof window.__realNavigatorOnLine === "function") ? window.__realNavigatorOnLine() : navigator.onLine;
-            if (!realOn || Object.keys(cachedAllFarmBookings || {}).length === 0) {
-                activateYogeshOfflineLocalMode();
+            let navOn = (typeof window.__realNavigatorOnLine === "function") ? window.__realNavigatorOnLine() : navigator.onLine;
+            if (!navOn || window.__fbIsConnected === false || Object.keys(cachedAllFarmBookings || {}).length === 0) {
+                await hydrateYogeshOfflineData();
+            } else {
+                runYogeshMasterSave();
             }
             updatePendingSyncBadge();
         }
-        window.updateNetworkStatus();
+    window.updateNetworkStatus();
     }, 250);
 })();
 </script>
@@ -17194,15 +17315,7 @@
             if (accountsSummaryTimer) clearTimeout(accountsSummaryTimer);
             accountsSummaryTimer = setTimeout(() => { _origSummary(); }, 100);
         };
-    }
-// 🛡️ યોગેશ માટે ઑફલાઇન ક્યારેય બ્લોક ન થાય તેવો ફૂલ-પ્રૂફ માસ્ટર ચેક
-    window.isOfflineBlocked = function() {
-        if (window.isMainYogeshAdmin && window.isMainYogeshAdmin()) {
-            return false; // મેઇન એડમિન યોગેશ માટે ઑફલાઇનમાં ક્યારેય રોકશે નહીં!
-        }
-        let real = (typeof window.__realNavigatorOnLine === "function") ? window.__realNavigatorOnLine() : navigator.onLine;
-        return !real;
-    };
+    }  
 
     // 📝 Step 2: મુખ્ય બુકિંગ સેવ & ડિલીટ (vT એરર ફિક્સ અને ઑફલાઇન સપોર્ટ સાથે)
     const _origSaveBooking = window.saveBooking;
@@ -17311,6 +17424,10 @@
             let endDate = new Date(parseInt(endParts[0]), parseInt(endParts[1]) - 1, parseInt(endParts[2]));
             endDate.setHours(0, 0, 0, 0);
 
+            if (endDate < startDate) {
+                alert("❌ અંતિમ તારીખ શરૂઆતની તારીખ કરતા આગળની હોવી જોઈએ!");
+                return;
+            }
             if (endDate >= startDate) {
                 targetBaseKeys = [];
                 let curr = new Date(startDate);
@@ -17381,6 +17498,27 @@
         else if (afterAction === 'print') { printInvoice(); }
 
         setTimeout(() => {
+            let primaryBaseKey = targetBaseKeys[0];
+            let primaryFullKey = `${primaryBaseKey}_${selectedSlot}`;
+            if (typeof removeAutoRojmelByPrefix === "function") {
+                removeAutoRojmelByPrefix(`auto_bk_${targetFarmId}_${primaryFullKey}_`);
+                removeAutoRojmelByPrefix(`auto_bk_${primaryBaseKey}_`);
+                removeAutoRojmelByPrefix(`auto_bk_${targetFarmId}_${primaryBaseKey}_`);   
+                removeAutoRojmelByPrefix(`auto_bk_${primaryFullKey}_`);
+            }
+            if (!window.isOfflineBlocked() && (currentPaymentsList || []).length > 0) {
+                let slotGuj = selectedSlot === 'fullday' ? 'આખો દિવસ' : (selectedSlot === 'evening' ? 'સાંજ' : 'સવાર');
+                (currentPaymentsList || []).forEach((pay, idx) => {
+                    let pAmt = parseFloat(pay.amount || 0);
+                    if (pAmt > 0 && typeof upsertAutoRojmelEntry === "function") {
+                        let rId = `auto_bk_${targetFarmId}_${primaryFullKey}_${idx}`;
+                        let pModeTxt = pay.mode === 'cheque' ? `ચેક:${pay.refNumber || '-'}` : (pay.mode === 'gpay' ? `GPay:${pay.refNumber || '-'}` : 'રોકડ');
+                        let pNoteTxt = pay.note ? ` (${pay.note})` : '';
+                        let rDesc = `બુકિંગ આવક: ${name} (${saveFarmName} - ${slotGuj}) [${pModeTxt}]${pNoteTxt}`;
+                        upsertAutoRojmelEntry(rId, pay.date, "JAMA", pAmt, rDesc, "બુકિંગ");
+                    }
+                });
+            }
             Promise.all(savePromises).catch(err => console.warn("Cloud sync queued:", err));
         }, 0);
     };
@@ -17401,7 +17539,10 @@
         if (editingOrigBookingKey) keysToRemove.push(editingOrigBookingKey);
         if (editingOrigBookingSlot) keysToRemove.push(`${selectedDateBaseKey}_${editingOrigBookingSlot}`);
         keysToRemove = [...new Set(keysToRemove)].filter(Boolean);
-
+        if (selectedSlot === 'fullday' || editingOrigBookingSlot === 'fullday') {
+            keysToRemove.push(`${selectedDateBaseKey}_morning`, `${selectedDateBaseKey}_evening`);
+            keysToRemove = [...new Set(keysToRemove)].filter(Boolean);
+        }
         keysToRemove.forEach(k => {
             delete cloudBookings[k];
             if (cachedAllFarmBookings && cachedAllFarmBookings[targetFarmId]) {
@@ -17417,12 +17558,19 @@
         showMachToast("🗑️ બુકિંગ તરત રદ થઈ ગયું!", "#dc2626");
 
         setTimeout(() => {
-            let rems = [];
+            let rems = [];    
             let ref = firebase.database().ref("farm_bookings").child(targetFarmId);
             keysToRemove.forEach(k => {
                 rems.push(ref.child(k).remove().catch(() => {}));
                 rems.push(firebase.database().ref("bookings").child(k).remove().catch(() => {}));
+                if (typeof removeAutoRojmelByPrefix === "function") {
+                    removeAutoRojmelByPrefix(`auto_bk_${targetFarmId}_${k}_`);
+                    removeAutoRojmelByPrefix(`auto_bk_${k}_`);
+                }
             });
+            if (typeof removeAutoRojmelByPrefix === "function") {
+                removeAutoRojmelByPrefix(`auto_bk_${targetFarmId}_${selectedDateBaseKey}_`);
+            }
             Promise.all(rems).catch(() => {});
         }, 0);
     };
@@ -17583,6 +17731,17 @@
 
         setTimeout(() => {
             outwardInvRef.child(id).set(entryData).catch(err => console.warn("Outward queued:", err));
+            if (typeof removeAutoRojmelByPrefix === "function" && typeof upsertAutoRojmelEntry === "function") {
+                removeAutoRojmelByPrefix(`auto_out_${entryData.id}_`);
+                (entryData.rentPayments || []).forEach((rp, idx) => {
+                    let rAmt = parseFloat(rp.amount || 0);
+                    if (rAmt > 0) {
+                        let rMode = rp.mode === 'cheque' ? `ચેક:${rp.refNumber || '-'}` : (rp.mode === 'gpay' ? `GPay:${rp.refNumber || '-'}` : 'રોકડ');
+                        let rDesc = `સામાન ભાડું: ${entryData.partyName} (${entryData.itemName}) - ${rMode}${rp.note ? ' | ' + rp.note : ''}`;
+                        upsertAutoRojmelEntry(`auto_out_${entryData.id}_${idx}`, rp.date || entryData.dispatchDate, "JAMA", rAmt, rDesc, "સામાન ભાડું");
+                    }
+                });
+            }
         }, 0);
     };
 
@@ -17634,7 +17793,10 @@
         let note = document.getElementById("rentPayNoteInput").value.trim();
 
         if (payAmt <= 0 || !payDate) { alert("કૃપા કરીને માન્ય રકમ અને તારીખ દાખલ કરો!"); return; }
-
+         if ((payMode === "cheque" || payMode === "gpay") && !refNo) {
+            alert(`કૃપા કરીને ${payMode === 'cheque' ? 'ચેક નંબર' : 'GPay વિગત'} દાખલ કરો!`);
+            return;
+        }
         let updatedEntry = JSON.parse(JSON.stringify(entry));
         let totalRent = parseFloat(updatedEntry.totalRent || 0);
         let newPaidTotal = (parseFloat(updatedEntry.paidRent || 0)) + payAmt;
@@ -17658,6 +17820,12 @@
 
         setTimeout(() => {
             outwardInvRef.child(id).set(updatedEntry).catch(() => {});
+            if (typeof upsertAutoRojmelEntry === "function") {
+                let rpIdx = updatedEntry.rentPayments.length - 1;
+                let rMode = payMode === 'cheque' ? `ચેક:${refNo || '-'}` : (payMode === 'gpay' ? `GPay:${refNo || '-'}` : 'રોકડ');
+                let rDesc = `સામાન ભાડું: ${updatedEntry.partyName} (${updatedEntry.itemName}) - ${rMode}${note ? ' | ' + note : ''}`;
+                upsertAutoRojmelEntry(`auto_out_${id}_${rpIdx}`, payDate, "JAMA", payAmt, rDesc, "સામાન ભાડું");
+            }
         }, 0);
     };
 
@@ -17675,10 +17843,10 @@
         renderOutwardInventoryTable();
         if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(`🗑️ સામાન "${itemName}" તરત ડિલીટ થઈ ગયો!`, "#dc2626");
-
         setTimeout(() => {
             outwardInvRef.child(id).remove().catch(() => {});
-        }, 0);
+            if (typeof removeAutoRojmelByPrefix === "function") removeAutoRojmelByPrefix(`auto_out_${id}_`);
+        }, 0);  
     };
 
     // =========================================================================
@@ -17707,6 +17875,11 @@
 
         setTimeout(() => {
             capitalRef.child(cId).set(cData).catch(() => {});
+            if (typeof upsertAutoRojmelEntry === "function") {
+                let capRojmelType = type === "IN" ? "JAMA" : "UDHAR";
+                let capDesc = `${type === "IN" ? "મૂડી જમા" : "મૂડી ઉપાડ"}: ${acc}${note ? ' | ' + note : ''}`;
+                upsertAutoRojmelEntry(`auto_cap_${cId}`, dateVal, capRojmelType, amt, capDesc, "મૂડી/બેંક");
+            }
         }, 0);
     };
 
@@ -17725,6 +17898,7 @@
 
         setTimeout(() => {
             capitalRef.child(cId).remove().catch(() => {});
+            if (typeof removeAutoRojmelByPrefix === "function") removeAutoRojmelByPrefix(`auto_cap_${cId}`);
         }, 0);
     };
 
@@ -17813,7 +17987,11 @@
         if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(`⚡ ₹${amt.toLocaleString('en-IN')} ચુકવણી તરત નોંધાઈ ગઈ!`);
         setTimeout(() => {
-            vendorRef.child(vId).update({ paidAmount: newPaid });
+             vendorRef.child(vId).update({ paidAmount: newPaid });
+            if (typeof upsertAutoRojmelEntry === "function") {
+                let vDesc = `વેન્ડર ચુકવણી: ${v.name} (${v.category || 'વેન્ડર'})`;
+                upsertAutoRojmelEntry(`auto_vend_${vId}_${Date.now()}`, "", "UDHAR", amt, vDesc, "વેન્ડર");
+            }
         }, 0);
     };
 
@@ -17827,7 +18005,10 @@
         renderVendorsTable();
         if (typeof autoBackupAllData === "function") autoBackupAllData();
         showMachToast(`🗑️ વેન્ડર "${name}" તરત ડિલીટ થઈ ગયો!`, "#dc2626");
-        setTimeout(() => { vendorRef.child(vId).remove(); }, 0);
+        setTimeout(() => {
+            vendorRef.child(vId).remove();
+            if (typeof removeAutoRojmelByPrefix === "function") removeAutoRojmelByPrefix(`auto_vend_${vId}_`);
+        }, 0);
     };
 
     window.saveInventoryItem = function() {
@@ -18057,9 +18238,13 @@
             let removePromises = [firebase.database().ref("bookings").child(key).remove().catch(() => {})];
             Object.keys(farmKeysMap).forEach(fId => {
                 let ref = firebase.database().ref("farm_bookings").child(fId);
-                farmKeysMap[fId].forEach(k => {
+                farmKeysMap[fId].forEach(k => {   
                     removePromises.push(ref.child(k).remove().catch(() => {}));
                     removePromises.push(firebase.database().ref("bookings").child(k).remove().catch(() => {}));
+                    if (typeof removeAutoRojmelByPrefix === "function") {
+                        removeAutoRojmelByPrefix(`auto_bk_${fId}_${k}_`);
+                        removeAutoRojmelByPrefix(`auto_bk_${k}_`);
+                    }
                 });
             });
             Promise.all(removePromises).catch(() => {});
@@ -18114,6 +18299,10 @@
 
         setTimeout(() => {
             firebase.database().ref("farm_workers").child(targetFId).child(wId).remove().catch(() => {});
+            if (typeof removeAutoRojmelByPrefix === "function") {
+                removeAutoRojmelByPrefix(`auto_upad_${wId}_`);
+                removeAutoRojmelByPrefix(`auto_sal_${wId}_`);
+            }
         }, 0);
     };
 
@@ -18127,7 +18316,10 @@
         let refNo = document.getElementById("newUpadRefInput").value.trim();
         let note = document.getElementById("newUpadNote").value.trim();
         if (!amt || amt <= 0 || !dateVal) { alert("કૃપા કરીને માન્ય રકમ અને તારીખ પસંદ કરો!"); return; }
-
+        if ((mode === "cheque" || mode === "gpay") && !refNo) {
+            alert(`કૃપા કરીને ${mode === "cheque" ? "ચેક નંબર" : "GPay નંબર/Txn ID"} દાખલ કરો!`);
+            return;
+        }
         let parts = dateVal.split("-");
         let formattedDate = `${parts[2]}/${parts[1]}/${parts[0]}`;
         let { worker: w, farmId: targetFId } = getWorkerById(selectedWorkerIdForUpad);
@@ -18159,7 +18351,12 @@
         else showMachToast(`⚡ ${updatedW.name} નો ₹${amt.toLocaleString('en-IN')} ઉપાડ તરત સેવ થઈ ગયો!`);
 
         setTimeout(() => {
-            firebase.database().ref("farm_workers").child(targetFId).child(selectedWorkerIdForUpad).set(updatedW).catch(() => {});
+           firebase.database().ref("farm_workers").child(targetFId).child(selectedWorkerIdForUpad).set(updatedW).catch(() => {});
+            if (typeof upsertAutoRojmelEntry === "function") {
+                let uModeTxt = mode === "cheque" ? `ચેક:${refNo}` : (mode === "gpay" ? `GPay:${refNo}` : "રોકડ");
+                let uDesc = `કારીગર ઉપાડ: ${updatedW.name} - ${uModeTxt}${note ? ' | ' + note : ''}`;
+                upsertAutoRojmelEntry(`auto_upad_${selectedWorkerIdForUpad}_${upadEntry.timestamp}`, dateVal, "UDHAR", amt, uDesc, "ઉપાડ");
+            }
         }, 0);
     };
 
@@ -18170,7 +18367,8 @@
 
         let { worker: w, farmId: targetFId } = getWorkerById(selectedWorkerIdForUpad);
         if (!w) return;
-        let updatedW = JSON.parse(JSON.stringify(w));
+        let updatedW = JSON.parse(JSON.stringify(w));   
+        let removedUpad = updatedW.upads && updatedW.upads[index];
         updatedW.upads.splice(index, 1);
 
         if (targetFId === currentFarmId) cloudWorkers[selectedWorkerIdForUpad] = updatedW;
@@ -18184,6 +18382,9 @@
 
         setTimeout(() => {
             firebase.database().ref("farm_workers").child(targetFId).child(selectedWorkerIdForUpad).set(updatedW).catch(() => {});
+            if (removedUpad && removedUpad.timestamp && typeof removeAutoRojmelByPrefix === "function") {
+                removeAutoRojmelByPrefix(`auto_upad_${selectedWorkerIdForUpad}_${removedUpad.timestamp}`);
+            }
         }, 0);
     };
 
@@ -18199,7 +18400,10 @@
         let timeVal = document.getElementById("salPayTime").value;
         let note = document.getElementById("salNote").value.trim();
         if (!salMonth || actualPaid <= 0 || !dateVal) { alert("કૃપા કરીને મહિનો, રકમ અને તારીખ દાખલ કરો!"); return; }
-
+        if ((mode === "cheque" || mode === "gpay") && !refNo) {
+            alert(`કૃપા કરીને ${mode === "cheque" ? "ચેક નંબર" : "GPay નંબર/Txn ID"} દાખલ કરો!`);
+            return;
+        }
         let parts = dateVal.split("-");
         let updatedWorker = JSON.parse(JSON.stringify(w));
         if (!updatedWorker.salaryPayments) updatedWorker.salaryPayments = [];
@@ -18219,6 +18423,11 @@
 
         setTimeout(() => {
             firebase.database().ref("farm_workers").child(targetFId).child(selectedWorkerIdForSalary).set(updatedWorker).catch(() => {});
+            if (typeof upsertAutoRojmelEntry === "function") {
+                let sModeTxt = mode === "cheque" ? `ચેક:${refNo}` : (mode === "gpay" ? `GPay:${refNo}` : "રોકડ");
+                let sDesc = `કારીગર પગાર: ${updatedWorker.name} (${salMonth}) - ${sModeTxt}${note ? ' | ' + note : ''}`;
+                upsertAutoRojmelEntry(`auto_sal_${selectedWorkerIdForSalary}_${salMonth}`, dateVal, "UDHAR", actualPaid, sDesc, "પગાર");
+            }
         }, 0);
     };
 
@@ -18237,7 +18446,10 @@
         let customRaw = document.getElementById("nightCustomAmount").value;
         let note = document.getElementById("nightNote").value.trim();
         if (!dateISO) { alert("કૃપા કરીને નાઇટ તારીખ પસંદ કરો!"); return; }
-
+        if (nType === "time" && (!inTime || !outTime || inTime === outTime)) {
+            alert("ટાઈમ મુજબ નાઇટ માટે શરૂ અને પૂર્ણ ટાઈમ અલગ-અલગ દાખલ કરો!");
+            return;
+        }
         let p = dateISO.split("-");
         let year = parseInt(p[0], 10), monthIndex = parseInt(p[1], 10) - 1;
         let ymKey = dateISO.slice(0, 7);
